@@ -45,7 +45,7 @@
   --dur-base:  200ms;
   --dur-slow:  260ms;
 
-  --sidebar-w: 232px;
+  --sidebar-w: 248px;
   --sidebar-w-collapsed: 64px;
   --topbar-h: 56px;
 }
@@ -53,7 +53,12 @@
 /* ── Base ─────────────────────────────────────────────────────────── */
 html { -webkit-text-size-adjust: 100%; }
 body {
-  background: var(--bg);
+  /* Soft violet wash at the top of every page so the ground isn't a flat grey. */
+  background:
+    radial-gradient(900px 380px at 85% -120px, rgba(167,139,250,0.22), transparent 70%),
+    radial-gradient(700px 320px at 20% -160px, rgba(244,114,182,0.12), transparent 70%),
+    var(--bg);
+  background-attachment: fixed;
   color: var(--ink);
   font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   font-size: 14px;
@@ -117,8 +122,9 @@ input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:foc
 /* ── Panels (cards only where they structure content) ─────────────── */
 .page-card, .panel {
   background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  border: 1px solid #ECE8F6;
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(46,16,101,0.04), 0 8px 24px -16px rgba(46,16,101,0.14);
 }
 .panel-head {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -151,14 +157,14 @@ input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:foc
 .btn:disabled, .btn-primary:disabled, .btn-secondary:disabled, .btn-ghost:disabled, .btn-danger:disabled,
 .filter-apply-btn:disabled, .filter-reset-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
 
-.btn-primary, .filter-apply-btn { background: var(--blue); color: #fff; }
+.btn-primary, .filter-apply-btn { background: linear-gradient(135deg, #8B5CF6, #6D28D9); color: #fff; box-shadow: 0 6px 14px -8px rgba(109,40,217,0.8); }
 .btn-secondary, .filter-reset-btn { background: var(--surface); color: var(--ink-2); border-color: var(--line); }
 .btn-ghost { background: transparent; color: var(--ink-2); }
 .btn-danger { background: var(--surface); color: var(--behind); border-color: #FBD5D0; }
 .btn-sm { height: 32px; padding: 0 10px; font-size: 12.5px; }
 .btn-icon { width: 36px; padding: 0; }
 @media (hover: hover) and (pointer: fine) {
-  .btn-primary:hover, .filter-apply-btn:hover { background: var(--blue-600); }
+  .btn-primary:hover, .filter-apply-btn:hover { background: linear-gradient(135deg, #7C3AED, #5B21B6); }
   .btn-secondary:hover, .filter-reset-btn:hover { background: var(--surface-2); border-color: #D5D2DE; color: var(--ink); }
   .btn-ghost:hover { background: #F4F3F8; color: var(--ink); }
   .btn-danger:hover { background: var(--behind-50); border-color: #F9B4AC; }
@@ -199,7 +205,7 @@ select.form-input {
   border-bottom: 1px solid var(--line-2); vertical-align: middle;
 }
 .data-table tbody tr { transition: background-color var(--dur-fast) ease; }
-@media (hover: hover) and (pointer: fine) { .data-table tbody tr:hover { background: #F8F9FB; } }
+@media (hover: hover) and (pointer: fine) { .data-table tbody tr:hover { background: #FAF7FF; } }
 .data-table tbody tr:last-child td { border-bottom: none; }
 
 /* ── Badges: small, square-ish, quiet by default ──────────────────── */
@@ -236,7 +242,7 @@ select.form-input {
   transition: color var(--dur-fast) ease, background-color var(--dur-fast) ease, transform var(--dur-press) var(--ease-out);
 }
 .seg > button:active { transform: scale(0.97); }
-.seg > button[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(26,23,38,0.08); }
+.seg > button[aria-pressed="true"] { background: #fff; color: var(--blue-600); box-shadow: 0 1px 2px rgba(26,23,38,0.08); }
 @media (hover: hover) and (pointer: fine) { .seg > button:not([aria-pressed="true"]):hover { color: var(--ink); } }
 
 /* ── Stat (score) numbers ─────────────────────────────────────────── */
@@ -277,3 +283,52 @@ select.form-input {
   .modal-overlay, .modal-content, .popover, .animate-fade-in { animation: ct-fade 160ms ease both !important; }
   .skeleton { animation: none; }
 }
+
+/* ── Colour layer (owner asked for a richer, less plain look) ─────────── */
+
+/* Stat cards get a thin colour line on top. */
+.stat-card { position: relative; overflow: hidden; }
+.stat-card::before {
+  content: ""; position: absolute; inset: 0 0 auto 0; height: 3px;
+  background: linear-gradient(90deg, #8B5CF6, #EC4899 60%, #F59E0B);
+}
+/* Table headers and panel headers pick up a faint violet tint. */
+.data-table thead th { background: #F8F6FE; }
+.panel-head { background: linear-gradient(180deg, #FCFBFF, #FFFFFF); border-top-left-radius: 14px; border-top-right-radius: 14px; }
+/* Score strips: a colour bar across the top, and a coloured marker per score (cycles 6 hues). */
+.panel:has(> .grid > * > .stat-number), .panel:has(> .grid > * > p + .stat-number) { position: relative; overflow: hidden; }
+.panel:has(> .grid > * > .stat-number)::before {
+  content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; z-index: 1;
+  background: linear-gradient(90deg, #8B5CF6, #0EA5E9 35%, #10B981 60%, #F59E0B 80%, #EC4899);
+}
+.grid > * .stat-label::before {
+  content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 3px;
+  margin-right: 7px; vertical-align: 0.5px; background: var(--dot, #8B5CF6);
+}
+.grid > :nth-child(6n+2) .stat-label { --dot: #0EA5E9; }
+.grid > :nth-child(6n+3) .stat-label { --dot: #10B981; }
+.grid > :nth-child(6n+4) .stat-label { --dot: #F59E0B; }
+.grid > :nth-child(6n+5) .stat-label { --dot: #EC4899; }
+.grid > :nth-child(6n+6) .stat-label { --dot: #6366F1; }
+
+/* ── Light colour inside pages ───────────────────────────────────────────────
+   Number cells (score strips and StatCards) take a soft wash that cycles with the same six hues
+   as their markers, panel headers fade in from lavender, and long tables get faint stripes. */
+.grid > :has(> .stat-number) { background: var(--wash, #F7F4FF); }
+.grid > :nth-child(6n+2):has(> .stat-number) { --wash: #F0F8FF; }
+.grid > :nth-child(6n+3):has(> .stat-number) { --wash: #EFFBF5; }
+.grid > :nth-child(6n+4):has(> .stat-number) { --wash: #FFF8EC; }
+.grid > :nth-child(6n+5):has(> .stat-number) { --wash: #FDF2F8; }
+.grid > :nth-child(6n+6):has(> .stat-number) { --wash: #EFF2FF; }
+
+.panel-head { background: linear-gradient(90deg, #F6F3FF 0%, #FBFAFF 45%, #FFFFFF 85%); }
+.filter-bar, .filter-panel { background: linear-gradient(180deg, #FBFAFF, #FFFFFF); }
+
+.data-table tbody tr:nth-child(even) { background: #FCFBFF; }
+@media (hover: hover) and (pointer: fine) { .data-table tbody tr:hover { background: #F6F2FF; } }
+
+.seg { background: #F1EEFA; }
+.progress-bar { background: #EEEAF8; }
+.tab-nav { background: linear-gradient(90deg, #F8F6FF, transparent 70%); border-radius: 10px 10px 0 0; padding: 0 6px; }
+/* Every card fades in from a faint lavender at the top, so plain cards aren't flat white. */
+.page-card, .panel { background: linear-gradient(180deg, #FBF9FF 0px, #FFFFFF 140px); }

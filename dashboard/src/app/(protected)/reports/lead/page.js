@@ -24,7 +24,7 @@ import { useReportData, invalidateReportCache } from "../../../../lib/useReportD
 import { triggerServerExport } from "../../../../lib/downloads";
 import { fmtDate, fmtTime, fmtDateTime } from "../../../../lib/timezone";
 import { motion, AnimatePresence } from "framer-motion";
-import { DataTable, TLFilter, Truncate, InfoDot, ChartTip, StatCard, Skeleton, EmptyState, InsightCard, Field, LeadStatusBadge } from "../../../../components/report-shared";
+import { DataTable, TLFilter, ReportFilterBar, Truncate, InfoDot, ChartTip, StatCard, Skeleton, EmptyState, InsightCard, LeadStatusBadge } from "../../../../components/report-shared";
 import MultiSelect from '../../../../components/MultiSelect';
 import {
   ArrowUp,
@@ -106,14 +106,6 @@ const RefreshIco = ({ spinning }) => (
     <polyline points="23 4 23 10 17 10" />
     <polyline points="1 20 1 14 7 14" />
     <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-  </Ico>
-);
-const ChevronIco = ({ open }) => (
-  <Ico
-    size={14}
-    className={`transition-transform duration-200 ${open ? "rotate-180" : ""}`}
-  >
-    <polyline points="6 9 12 15 18 9" />
   </Ico>
 );
 const SearchIco = () => (
@@ -343,53 +335,6 @@ function EditableCell({ initial, onSave, placeholder = "Add note" }) {
   );
 }
 
-/* Highlight card used in Analysis tab */
-/* ────────────────────────────────────────────────────────────
-   FILTER CHIP BAR
-──────────────────────────────────────────────────────────── */
-const FILTER_LABELS = {
-  fromDate: "From",
-  toDate: "To",
-  employee: "Employee",
-  status: "Status",
-  source: "Source",
-  leadTime: "Lead Time",
-  tl: "Team Lead",
-};
-function ActiveFilterChips({ filters, employeeName, onClear, onClearAll }) {
-  const entries = Object.entries(filters).filter(([, v]) => !!v);
-  if (entries.length === 0) return null;
-  return (
-    <div className="flex items-center gap-2 flex-wrap">
-      {entries.map(([k, v]) => (
-        <span
-          key={k}
-          className="inline-flex items-center gap-1.5 h-7 bg-white text-ink-2 text-xs pl-2.5 pr-1 rounded-md border border-line"
-        >
-          {FILTER_LABELS[k] || k}:{" "}
-          {k === "employee"
-            ? employeeName || v
-            : k === "status"
-              ? String(v).split(",").map((s) => STATUS_META[s]?.label || s).join(", ")
-              : String(v).split(",").join(", ")}
-          <button
-            onClick={() => onClear(k)}
-            className="w-5 h-5 rounded flex items-center justify-center text-ink-3 hover:bg-gray-100 hover:text-ink transition-colors"
-          >
-            <XIco />
-          </button>
-        </span>
-      ))}
-      <button
-        onClick={onClearAll}
-        className="text-xs font-medium text-ink-3 hover:text-ink px-1 transition-colors"
-      >
-        Clear all
-      </button>
-    </div>
-  );
-}
-
 /* ────────────────────────────────────────────────────────────
    MAIN PAGE
 ──────────────────────────────────────────────────────────── */
@@ -411,7 +356,6 @@ function LeadReportsPageContent() {
 
   const [employees, setEmployees] = useState([]);
   const [activeTab, setActiveTab] = useState("summary");
-  const [filtersOpen, setFiltersOpen] = useState(true);
   const [chartMode, setChartMode] = useState("composed");
   const [pinned, setPinned] = useState({});
 
@@ -504,8 +448,8 @@ function LeadReportsPageContent() {
       filename: `leads-${filters.fromDate || "all"}_${filters.toDate || "today"}.csv`,
     });
 
-  const employeeName = filters.employee ? filters.employee.split(',').map((id) => employees.find((e) => e._id === id)?.name || id).join(', ') : undefined;
-  const clearFilter = (key) => setFilters((f) => ({ ...f, [key]: "" }));
+  // Dates count as one filter; everything else counts per field that is set.
+  const activeCount = Object.entries(filters).filter(([k, v]) => v && k !== "fromDate" && k !== "toDate").length + (filters.fromDate || filters.toDate ? 1 : 0);
   const clearAllFilters = () =>
     setFilters({
       fromDate: "",
@@ -602,119 +546,28 @@ function LeadReportsPageContent() {
           </div>
         </div>
 
-        {/* ── Filters ── */}
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm">
-          <button
-            onClick={() => setFiltersOpen((o) => !o)}
-            className="w-full flex items-center justify-between px-5 py-3.5"
-          >
-            <div className="flex items-center gap-3">
-              <span className="text-sm font-semibold text-gray-800">
-                Filters
-              </span>
-              <span className="text-xs text-gray-500">
-                {filters.fromDate || "Any date"} – {filters.toDate || "today"}
-              </span>
-            </div>
-            <ChevronIco open={filtersOpen} />
-          </button>
-
-          <AnimatePresence initial={false}>
-            {filtersOpen && (
-              <motion.div
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: "auto", opacity: 1 }}
-                exit={{ height: 0, opacity: 0 }}
-                className="overflow-hidden"
-              >
-                <div className="px-5 pb-5 border-t border-gray-100 pt-4 space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                    <Field label="From Date">
-                      <div className="relative">
-                        <input
-                          type="date"
-                          className="form-input pl-9"
-                          value={filters.fromDate}
-                          onChange={(e) =>
-                            setFilters({ ...filters, fromDate: e.target.value })
-                          }
-                        />
-                      </div>
-                    </Field>
-                    <Field label="To Date">
-                      <div className="relative">
-                        <input
-                          type="date"
-                          className="form-input pl-9"
-                          value={filters.toDate}
-                          onChange={(e) =>
-                            setFilters({ ...filters, toDate: e.target.value })
-                          }
-                        />
-                      </div>
-                    </Field>
-                    <Field label="Employee">
-                      <MultiSelect value={filters.employee} onChange={(v) => setFilters({ ...filters, employee: v })}
-                        placeholder="All employees" noun="employees" ariaLabel="Employee" options={employees.map((e) => [e._id, e.name])} />
-                    </Field>
-                    <Field label="Status">
-                      <MultiSelect value={filters.status} onChange={(v) => setFilters({ ...filters, status: v })}
-                        placeholder="All statuses" noun="statuses" ariaLabel="Status"
-                        options={STATUS_KEYS.map((k) => [k, STATUS_META[k].label])} />
-                    </Field>
-                    <Field label="Source">
-                      <input
-                        type="text"
-                        placeholder="e.g. Facebook, Walk-in"
-                        className="form-input"
-                        value={filters.source}
-                        onChange={(e) =>
-                          setFilters({ ...filters, source: e.target.value })
-                        }
-                      />
-                    </Field>
-                    <Field label="Lead Time">
-                      <MultiSelect value={filters.leadTime} onChange={(v) => setFilters({ ...filters, leadTime: v })}
-                        placeholder="Any time" noun="windows" ariaLabel="Lead time"
-                        options={[['morning', 'Morning (6AM–12PM)'], ['afternoon', 'Afternoon (12PM–6PM)'], ['evening', 'Evening (6PM–12AM)']]} />
-                    </Field>
-                    <Field label="Team Lead">
-                      <TLFilter
-                        value={filters.tl}
-                        onChange={(v) => setFilters({ ...filters, tl: v })}
-                        className="w-full"
-                      />
-                    </Field>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-4 pt-2 border-t border-gray-100">
-                    <div className="flex gap-2 ml-auto">
-                      <button
-                        onClick={clearAllFilters}
-                        className="px-4 py-2 border border-gray-200 text-gray-600 rounded-lg text-sm font-medium hover:bg-gray-50"
-                      >
-                        Reset
-                      </button>
-                      <button
-                        onClick={() => load()}
-                        className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 shadow-sm"
-                      >
-                        Apply Filters
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-
-        <ActiveFilterChips
-          filters={filters}
-          employeeName={employeeName}
-          onClear={clearFilter}
-          onClearAll={clearAllFilters}
-        />
+        {/* ── Filters: date presets on top, labelled dropdowns below; they apply as they change ── */}
+        <ReportFilterBar
+          from={filters.fromDate} to={filters.toDate} emptyMeans="all"
+          onDates={(fromDate, toDate) => setFilters((f) => ({ ...f, fromDate, toDate }))}
+          activeCount={activeCount} onClear={clearAllFilters}
+        >
+          <MultiSelect label="Employee" placeholder="All" noun="employees" ariaLabel="Employee"
+            value={filters.employee} onChange={(v) => setFilters({ ...filters, employee: v })} options={employees.map((e) => [e._id, e.name])} />
+          <MultiSelect label="Status" placeholder="All" noun="statuses" ariaLabel="Status"
+            value={filters.status} onChange={(v) => setFilters({ ...filters, status: v })}
+            options={STATUS_KEYS.map((k) => [k, STATUS_META[k].label])} />
+          <MultiSelect label="Lead time" placeholder="Any" noun="windows" ariaLabel="Lead time"
+            value={filters.leadTime} onChange={(v) => setFilters({ ...filters, leadTime: v })}
+            options={[['morning', 'Morning (6 AM–12 PM)'], ['afternoon', 'Afternoon (12–6 PM)'], ['evening', 'Evening (6 PM–12 AM)']]} />
+          <TLFilter label="Team lead" value={filters.tl} onChange={(v) => setFilters({ ...filters, tl: v })} className="w-full" />
+          <label className="relative block">
+            <span className="sr-only">Source (Facebook, Walk-in…)</span>
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-4 pointer-events-none"><SearchIco /></span>
+            <input type="text" placeholder="Source (Facebook, Walk-in…)" className={`form-input pl-9 ${filters.source ? '!border-[var(--blue-100)] !bg-[var(--blue-50)]' : ''}`}
+              value={filters.source} onChange={(e) => setFilters({ ...filters, source: e.target.value })} />
+          </label>
+        </ReportFilterBar>
 
         {/* ── Tab nav ── */}
         <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-x-auto">

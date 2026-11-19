@@ -4,7 +4,7 @@ import Link from 'next/link';
 import api from '../../../../lib/api';
 import { getAllEmployeesSafe } from '../../../../lib/employees';
 import { fmtDate } from '../../../../lib/timezone';
-import { DataTable, PageHeader, fmtNum } from '../../../../components/report-shared';
+import { DataTable, PageHeader, fmtNum, avatarStyle } from '../../../../components/report-shared';
 
 const ROLES = [
   { key: 'admin', label: 'Admin' },
@@ -90,7 +90,7 @@ export default function UsersOverviewPage() {
             filterValue: (u) => `${u.name} ${u.email || ''} ${u.phone || ''} ${u.ryanEmployeeCode || ''}`,
             render: (u) => (
               <span className="flex items-center gap-3 min-w-0">
-                <span className="w-8 h-8 rounded-full bg-gray-100 text-ink-2 flex items-center justify-center text-xs font-semibold shrink-0">{initials(u.name)}</span>
+                <span className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold shrink-0" style={avatarStyle(u.name)}>{initials(u.name)}</span>
                 <span className="min-w-0">
                   <span className="block font-medium text-ink truncate">{u.name || 'Unnamed'}</span>
                   <span className="block text-xs text-ink-3 truncate">{u.email || '—'}</span>

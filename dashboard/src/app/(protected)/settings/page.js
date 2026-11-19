@@ -148,7 +148,7 @@ export default function SettingsPage() {
       {tab === 'Profile' && (
         <div className="space-y-4">
           <div className="page-card p-6 flex items-center gap-5">
-            <div className="w-14 h-14 rounded-full bg-gray-100 text-ink-2 flex items-center justify-center text-lg font-semibold flex-shrink-0 select-none">
+            <div className="w-14 h-14 rounded-full bg-[var(--blue-100)] text-[var(--blue-600)] flex items-center justify-center text-lg font-semibold flex-shrink-0 select-none">
               {initials}
             </div>
             <div>

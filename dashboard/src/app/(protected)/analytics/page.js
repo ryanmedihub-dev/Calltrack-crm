@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import api from '../../../lib/api';
 import { getAllEmployeesSafe } from '../../../lib/employees';
-import { DataTable, TLFilter, PageHeader, ChartTip, TYPE_META, fmtNum, Skeleton } from '../../../components/report-shared';
+import { DataTable, TLFilter, PageHeader, ChartTip, TYPE_META, fmtNum, Skeleton, avatarStyle } from '../../../components/report-shared';
 import DateRangeFilter, { formatRangeLabel } from '../../../components/DateRangeFilter';
 
 // callsPerHour buckets are already IST hours (the API groups with timezone 'Asia/Kolkata');
@@ -230,7 +230,7 @@ export default function AnalyticsPage() {
                 filterValue: (e) => `${e.name} ${e.email || ''}`,
                 render: (e) => (
                   <Link href={`/employees/${e._id}`} className="flex items-center gap-3 min-w-0 group/a">
-                    <span className="w-8 h-8 rounded-full bg-gray-100 text-ink-2 flex items-center justify-center text-xs font-semibold shrink-0">{initials(e.name)}</span>
+                    <span className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold shrink-0" style={avatarStyle(e.name)}>{initials(e.name)}</span>
                     <span className="min-w-0">
                       <span className="block font-medium text-ink truncate group-hover/a:text-[var(--blue)]">{e.name}</span>
                       <span className="block text-xs text-ink-3 truncate">{e.ryanEmployeeCode || e.email}</span>

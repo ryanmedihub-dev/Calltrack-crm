@@ -12,6 +12,9 @@ const norm = (o) => (Array.isArray(o) ? { value: String(o[0]), label: String(o[1
 export default function MultiSelect({
   options = [], value = '', onChange, placeholder = 'All', multiple = true,
   clearable = true, className = '', ariaLabel, disabled = false, noun = 'selected',
+  // label: shown inside the trigger ("Employee  All") for compact filter bars; with it, an
+  // active filter also fills the trigger with a violet tint so set filters stand out.
+  label,
 }) {
   const opts = useMemo(() => options.map(norm), [options]);
   const selected = useMemo(() => (value ? String(value).split(',').filter(Boolean) : []), [value]);
@@ -86,8 +89,9 @@ export default function MultiSelect({
         onClick={() => setOpen((o) => !o)}
         onKeyDown={(e) => { if (e.key === 'ArrowDown' && !open) { e.preventDefault(); setOpen(true); } }}
         title={fullTitle}
-        className={`form-input flex items-center gap-2 text-left pr-2 ${className}`}>
-        <span className={`flex-1 truncate ${selected.length ? 'text-ink' : 'text-ink-2'}`}>{text}</span>
+        className={`form-input flex items-center gap-2 text-left pr-2 ${label && selected.length ? '!border-[var(--blue-100)] !bg-[var(--blue-50)]' : ''} ${className}`}>
+        {label && <span className="shrink-0 text-ink-3">{label}</span>}
+        <span className={`flex-1 truncate ${selected.length ? (label ? 'text-[var(--blue-600)] font-medium' : 'text-ink') : 'text-ink-2'}`}>{text}</span>
         {multiple && selected.length > 1 && (
           <span className="shrink-0 h-5 min-w-5 px-1.5 rounded-md bg-[var(--blue-50)] text-[var(--blue-600)] text-xs font-medium inline-flex items-center justify-center tabular-nums">+{selected.length - 1}</span>
         )}

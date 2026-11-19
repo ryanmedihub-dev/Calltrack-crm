@@ -10,7 +10,7 @@ const EXTRA = { '/employees': 'Employee', '/analytics/advanced': 'Advanced analy
 // Breadcrumb from the nav's own labels, so the trail always matches what the sidebar calls a page.
 function crumbsFor(pathname) {
   for (const item of NAV) {
-    if (!item) continue;
+    if (!item?.href) continue;
     if (!item.children && (pathname === item.href || pathname.startsWith(item.href + '/'))) {
       return pathname === item.href ? [{ label: item.label }] : [{ label: item.label, href: item.href }, { label: EXTRA[pathname] || 'Details' }];
     }
@@ -49,9 +49,9 @@ export default function TopBar({ collapsed, onToggle, onMobileToggle }) {
       <header
         className={[
           'fixed top-0 right-0 left-0 z-30 h-[var(--topbar-h)] flex items-center gap-3 px-4 lg:px-6',
-          'bg-[var(--bg)] transition-[left,box-shadow] duration-200 ease-out motion-reduce:transition-none',
+          'bg-white/80 backdrop-blur-md transition-[left,box-shadow] duration-200 ease-out motion-reduce:transition-none',
           collapsed ? 'lg:left-[var(--sidebar-w-collapsed)]' : 'lg:left-[var(--sidebar-w)]',
-          scrolled ? 'shadow-[0_1px_0_var(--line)]' : '',
+          'shadow-[0_1px_0_var(--line)]',
         ].join(' ')}
       >
         <button onClick={onMobileToggle} aria-label="Open menu" className={`lg:hidden ${iconBtn}`}>

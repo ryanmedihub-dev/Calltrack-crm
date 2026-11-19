@@ -224,12 +224,14 @@ const ic = {
 };
 
 // Every page has exactly one home in the nav (reports live under Reports, not repeated in
-// each section). `admin: true` entries are hidden from managers/TLs.
+// each section). `admin: true` entries are hidden from managers/TLs. `{ section }` rows are
+// group labels.
 export const NAV = [
+  { section: "Main" },
   { href: "/dashboard", label: "Dashboard", Ic: ic.Dashboard },
   { href: "/analytics", label: "Analytics", Ic: ic.Analytics },
   { href: "/team", label: "Team", Ic: ic.Employees },
-  null,
+  { section: "Workspace" },
   {
     href: "/calls", label: "Calls", Ic: ic.CallLogs,
     children: [
@@ -280,7 +282,7 @@ export const NAV = [
       { href: "/users/remove-users", label: "Remove users" },
     ],
   },
-  null,
+  { section: "More" },
   { href: "/downloads", label: "Downloads", Ic: ic.Export },
   { href: "/notifications", label: "Notifications", Ic: ic.Bell },
   { href: "/scripts", label: "Call scripts", Ic: ic.Scripts },
@@ -302,6 +304,16 @@ function visibleChildren(item) {
 }
 
 const EASE_OUT = [0.23, 1, 0.32, 1];
+
+// Icon tile: quiet grey at rest, solid violet for the current section.
+function Tile({ item, active }) {
+  return (
+    <span className={`w-[26px] h-[26px] shrink-0 rounded-md flex items-center justify-center transition-colors duration-150 ${
+      active ? "bg-[var(--blue)] text-white" : "bg-[#F4F3F8] text-ink-3 group-hover/nav:bg-[#ECEAF3] group-hover/nav:text-ink-2"}`}>
+      <item.Ic />
+    </span>
+  );
+}
 
 export default function Sidebar({ collapsed, mobileOpen, onMobileClose, user, onLogout }) {
   const pathname = usePathname();
@@ -342,13 +354,15 @@ export default function Sidebar({ collapsed, mobileOpen, onMobileClose, user, on
   const initials = (user?.name || "?").split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
   const roleLabel = isAdminUser(user) ? "Admin" : user?.role === "tl" ? "Team lead" : user?.role ? user.role[0].toUpperCase() + user.role.slice(1) : "";
 
+  // 36px rows, 5px inner padding around a 26px tile, 12px icon-to-label gap. The rail's 12px
+  // side padding keeps rows, section labels and the account card on one left edge.
   const itemBase =
     "group/nav relative flex items-center w-full h-9 rounded-lg text-[13.5px] transition-colors duration-150";
   const itemState = (active) =>
     active
       ? "bg-[var(--blue-50)] text-[var(--blue-600)] font-medium"
       : "text-ink-2 hover:bg-[#F4F3F8] hover:text-ink";
-  const rail = collapsed ? "lg:justify-center lg:px-0 px-2.5 gap-2.5" : "px-2.5 gap-2.5";
+  const rail = collapsed ? "lg:justify-center lg:px-0 px-[5px] gap-3" : "px-[5px] gap-3";
 
   return (
     <>
@@ -364,8 +378,13 @@ export default function Sidebar({ collapsed, mobileOpen, onMobileClose, user, on
         ].join(" ")}
       >
         {/* Brand */}
-        <div className={`flex items-center h-[var(--topbar-h)] shrink-0 px-4 gap-2.5 ${collapsed ? "lg:justify-center lg:px-0" : ""}`}>
-          <span className="w-8 h-8 rounded-lg bg-[var(--blue)] text-white flex items-center justify-center text-xs font-bold tracking-tight shrink-0">CT</span>
+        {/* Same height as the top bar, so the brand row and the bar share one bottom line. */}
+        <div className={`flex items-center h-[var(--topbar-h)] shrink-0 px-4 gap-3 border-b border-line ${collapsed ? "lg:justify-center lg:px-0" : ""}`}>
+          <span className="w-8 h-8 rounded-lg bg-[var(--blue)] flex items-center justify-center shrink-0">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
+              <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 4.69 12a19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 3.6 1h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L7.91 8.56a16 16 0 0 0 6.29 6.29l.96-.96a2 2 0 0 1 2.11-.45c.9.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z" fill="#fff" />
+            </svg>
+          </span>
           <span className={`min-w-0 leading-tight ${collapsed ? "lg:hidden" : ""}`}>
             <span className="block text-[14px] font-semibold text-ink tracking-tight">CallTrack</span>
             <span className="block text-[11.5px] text-ink-3">{isAdminUser(user) ? "Admin console" : "Team console"}</span>
@@ -377,10 +396,17 @@ export default function Sidebar({ collapsed, mobileOpen, onMobileClose, user, on
         </div>
 
         {/* Nav */}
-        <nav className="flex-1 overflow-y-auto overflow-x-hidden px-3 pt-2 pb-4" style={{ scrollbarWidth: "none" }}>
+        <nav className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-3" style={{ scrollbarWidth: "none" }}>
           <ul className="space-y-0.5">
             {nav.map((item, i) => {
-              if (item === null) return <li key={`sep-${i}`} aria-hidden className="h-3" />;
+              if (item.section) {
+                return (
+                  <li key={`sec-${item.section}`} aria-hidden className={i ? "pt-5" : ""}>
+                    <span className={`block px-2 pb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-4 ${collapsed ? "lg:hidden" : ""}`}>{item.section}</span>
+                    {collapsed && i > 0 && <span className="hidden lg:block mx-auto mb-2 w-6 h-px bg-line" />}
+                  </li>
+                );
+              }
 
               if (item.children) {
                 const kids = visibleChildren(item);
@@ -388,6 +414,7 @@ export default function Sidebar({ collapsed, mobileOpen, onMobileClose, user, on
                 const active = groupActive(item);
                 const isOpen = open.has(item.href);
                 const flyOpen = fly?.item.href === item.href;
+                const pill = collapsed ? active : active && !isOpen;
                 return (
                   <li key={item.href}>
                     <button
@@ -399,11 +426,11 @@ export default function Sidebar({ collapsed, mobileOpen, onMobileClose, user, on
                           setFly(flyOpen ? null : { item, top: r.top });
                         } else toggle(item.href);
                       }}
-                      className={`${itemBase} ${rail} ${collapsed && active ? itemState(true) : active && !isOpen ? "text-ink font-medium hover:bg-[#F4F3F8]" : itemState(false)}`}
+                      className={`${itemBase} ${rail} ${pill ? itemState(true) : active ? "text-ink font-medium hover:bg-[#F4F3F8]" : itemState(false)}`}
                     >
-                      <span className={`shrink-0 ${active ? "text-[var(--blue)]" : "text-ink-3 group-hover/nav:text-ink-2"}`}><item.Ic /></span>
+                      <Tile item={item} active={active} />
                       <span className={`flex-1 text-left truncate ${collapsed ? "lg:hidden" : ""}`}>{item.label}</span>
-                      <span className={`shrink-0 text-ink-4 transition-transform duration-200 ease-out ${isOpen ? "rotate-90" : ""} ${collapsed ? "lg:hidden" : ""}`}>
+                      <span className={`shrink-0 mr-1.5 transition-transform duration-200 ease-out ${pill ? "text-[var(--blue)]" : "text-ink-4"} ${isOpen ? "rotate-90" : ""} ${collapsed ? "lg:hidden" : ""}`}>
                         <ic.ChevronRight />
                       </span>
                     </button>
@@ -419,12 +446,13 @@ export default function Sidebar({ collapsed, mobileOpen, onMobileClose, user, on
                           transition={{ duration: 0.2, ease: EASE_OUT }}
                           className={`overflow-hidden ${collapsed ? "lg:hidden" : ""}`}
                         >
-                          <div className="relative ml-[19px] pl-3 py-1 border-l border-line space-y-0.5">
+                          <div className="relative ml-[18px] pl-[17px] pt-1 pb-1.5 border-l border-line space-y-0.5">
                             {kids.map((c) => {
                               const a = isActive(c.href, c.exact);
                               return (
                                 <Link key={c.href} href={c.href} onClick={onMobileClose} aria-current={a ? "page" : undefined}
-                                  className={`flex items-center gap-2 h-8 px-2.5 rounded-md text-[13px] transition-colors duration-150 ${a ? "bg-[var(--blue-50)] text-[var(--blue-600)] font-medium" : "text-ink-3 hover:text-ink hover:bg-[#F4F3F8]"}`}>
+                                  className={`relative flex items-center gap-2 h-8 px-2.5 rounded-lg text-[13px] transition-colors duration-150 ${a ? "bg-[var(--blue-50)] text-[var(--blue-600)] font-medium" : "text-ink-3 hover:text-ink hover:bg-[#F4F3F8]"}`}>
+                                  {a && <span aria-hidden className="absolute -left-[18px] top-1.5 bottom-1.5 w-[2px] rounded-full bg-[var(--blue)]" />}
                                   <span className="flex-1 truncate">{c.label}</span>
                                   {c.live && <span className="live-dot" aria-label="Live" />}
                                 </Link>
@@ -444,7 +472,7 @@ export default function Sidebar({ collapsed, mobileOpen, onMobileClose, user, on
                   <Link href={item.href} onClick={onMobileClose} title={collapsed ? item.label : undefined}
                     aria-current={active ? "page" : undefined}
                     className={`${itemBase} ${rail} ${itemState(active)}`}>
-                    <span className={`shrink-0 ${active ? "text-[var(--blue)]" : "text-ink-3 group-hover/nav:text-ink-2"}`}><item.Ic /></span>
+                    <Tile item={item} active={active} />
                     <span className={`flex-1 truncate ${collapsed ? "lg:hidden" : ""}`}>{item.label}</span>
                   </Link>
                 </li>
@@ -455,7 +483,7 @@ export default function Sidebar({ collapsed, mobileOpen, onMobileClose, user, on
 
         {/* Account */}
         <div className="shrink-0 border-t border-line p-3">
-          <div className={`flex items-center gap-2.5 ${collapsed ? "lg:flex-col lg:gap-2" : ""}`}>
+          <div className={`flex items-center gap-3 px-[5px] ${collapsed ? "lg:flex-col lg:gap-2 lg:px-0" : ""}`}>
             <span className="w-8 h-8 rounded-full bg-[var(--blue-100)] text-[var(--blue-600)] flex items-center justify-center text-xs font-semibold shrink-0" title={user?.name}>
               {initials}
             </span>

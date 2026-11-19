@@ -18,6 +18,17 @@ export const TYPE_META = {
   rejected: { label: 'Rejected', color: '#B54708', bg: '#FFFAEB' },
 };
 
+// Coloured initials avatar: a stable pastel pair picked from the name, so the same person
+// always gets the same colour across pages.
+const AVATAR_TINTS = [['#EDE9FE', '#6D28D9'], ['#E0F2FE', '#0369A1'], ['#D1FAE5', '#047857'], ['#FEF3C7', '#B45309'],
+  ['#FCE7F3', '#BE185D'], ['#E0E7FF', '#4338CA'], ['#FFEDD5', '#C2410C'], ['#CCFBF1', '#0F766E']];
+export function avatarStyle(name = '') {
+  let h = 0;
+  for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const [background, color] = AVATAR_TINTS[h % AVATAR_TINTS.length];
+  return { background, color };
+}
+
 export const fmtNum = (n) => (n == null || Number.isNaN(Number(n)) ? '—' : Number(n).toLocaleString('en-IN'));
 
 /* ────────────────────────────────────────────────────────────
@@ -151,7 +162,7 @@ export function StatCard({ label, value, sub, delta, tone, loading = false, onCl
   const Tag = onClick ? 'button' : 'div';
   return (
     <Tag onClick={onClick}
-      className={`panel p-4 text-left w-full ${onClick ? 'card-hover cursor-pointer' : ''}`}>
+      className={`panel stat-card p-4 text-left w-full ${onClick ? 'card-hover cursor-pointer' : ''}`}>
       <div className="flex items-center justify-between gap-2">
         <p className="stat-label truncate">{label}</p>
         {delta != null && (
@@ -264,14 +275,60 @@ export function Truncate({ text, max = 16 }) {
 // Shared "Team Lead" filter dropdown — populated from GET /api/employees/tl-names.
 // Reused across Analytics, Daily Targets, and every Reports page's filter bar
 // so team-lead filtering behaves identically everywhere.
-export function TLFilter({ value, onChange, className = '' }) {
+export function TLFilter({ value, onChange, className = '', label }) {
   const [names, setNames] = useState([]);
   useEffect(() => {
     api.get('/api/employees/tl-names').then((r) => setNames(r.data.data || [])).catch(() => {});
   }, []);
   return (
-    <MultiSelect value={value || ''} onChange={onChange} options={names} placeholder="All Team Leads"
+    <MultiSelect value={value || ''} onChange={onChange} options={names} placeholder={label ? 'All' : 'All Team Leads'} label={label}
       noun="team leads" ariaLabel="Team lead" className={`w-auto min-w-[180px] ${className}`} />
+  );
+}
+
+/* ────────────────────────────────────────────────────────────
+   REPORT FILTER BAR — date presets + custom range on top, compact labelled
+   dropdowns below. Filters apply as they change; Clear resets everything.
+   `emptyMeans` says what blank dates mean to the API ('today' or 'all').
+──────────────────────────────────────────────────────────── */
+const istDay = (offset = 0) => new Date(Date.now() - offset * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+
+export function ReportFilterBar({ from, to, onDates, emptyMeans = 'today', activeCount = 0, onClear, children }) {
+  const today = istDay(0);
+  const presets = [
+    { key: 'today', label: 'Today', from: today, to: today },
+    { key: 'yesterday', label: 'Yesterday', from: istDay(1), to: istDay(1) },
+    { key: '7d', label: 'Last 7 days', from: istDay(6), to: today },
+    { key: '30d', label: 'Last 30 days', from: istDay(29), to: today },
+    ...(emptyMeans === 'all' ? [{ key: 'all', label: 'All time', from: '', to: '' }] : []),
+  ];
+  const blank = !from && !to;
+  const current = presets.find((p) => (blank ? p.key === emptyMeans : p.from === from && p.to === to))?.key || 'custom';
+
+  return (
+    <section className="panel" aria-label="Filters">
+      <div className="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-line-2">
+        <div className="seg max-w-full overflow-x-auto [scrollbar-width:none]" role="group" aria-label="Date range">
+          {presets.map((p) => (
+            <button key={p.key} type="button" className="whitespace-nowrap shrink-0" aria-pressed={current === p.key} onClick={() => onDates(p.from, p.to)}>{p.label}</button>
+          ))}
+        </div>
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          <input type="date" aria-label="From date" className="form-input h-8 flex-1 sm:flex-none sm:w-[150px] text-[13px]" value={from || ''} max={to || undefined}
+            onChange={(e) => onDates(e.target.value, to || e.target.value)} />
+          <span className="text-ink-4" aria-hidden>→</span>
+          <input type="date" aria-label="To date" className="form-input h-8 flex-1 sm:flex-none sm:w-[150px] text-[13px]" value={to || ''} min={from || undefined}
+            onChange={(e) => onDates(from || e.target.value, e.target.value)} />
+        </div>
+        <div className="ml-auto flex items-center gap-2">
+          {activeCount > 0 && <span className="text-xs text-ink-3 tabular-nums">{activeCount} filter{activeCount > 1 ? 's' : ''} on</span>}
+          <button type="button" onClick={onClear} disabled={!activeCount} className="btn-ghost btn-sm">Clear</button>
+        </div>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 px-4 py-3">
+        {children}
+      </div>
+    </section>
   );
 }
 
