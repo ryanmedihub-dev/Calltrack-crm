@@ -8,6 +8,7 @@ import { DataTable, PageHeader, fmtNum } from '../../../../components/report-sha
 
 const ROLES = [
   { key: 'admin', label: 'Admin' },
+  { key: 'mis', label: 'MIS' },
   { key: 'manager', label: 'Manager' },
   { key: 'tl', label: 'Team lead' },
   { key: 'employee', label: 'Agent' },
@@ -57,7 +58,7 @@ export default function UsersOverviewPage() {
     <div>
       <PageHeader
         title="Users"
-        description={loading ? 'Loading…' : `${fmtNum(users.length)} accounts · ${fmtNum(counts.admin || 0)} admin, ${fmtNum(counts.manager || 0)} managers, ${fmtNum(counts.tl || 0)} team leads, ${fmtNum(counts.employee || 0)} agents`}
+        description={loading ? 'Loading…' : `${fmtNum(users.length)} accounts · ${fmtNum(counts.admin || 0)} admin, ${fmtNum(counts.mis || 0)} MIS, ${fmtNum(counts.manager || 0)} managers, ${fmtNum(counts.tl || 0)} team leads, ${fmtNum(counts.employee || 0)} agents`}
         actions={<Link href="/users/update-users" className="btn-primary">New user</Link>}
       />
 

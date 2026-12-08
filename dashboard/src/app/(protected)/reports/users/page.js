@@ -96,7 +96,7 @@ export default function UsersPage() {
   const [search, setSearch] = useState('');
 
   const [showAdd, setShowAdd] = useState(false);
-  const [addForm, setAddForm] = useState({ name: '', email: '', password: '', phone: '', tlName: '', ryanEmployeeCode: '' });
+  const [addForm, setAddForm] = useState({ name: '', email: '', password: '', role: 'employee', phone: '', tlName: '', ryanEmployeeCode: '' });
   const [addSaving, setAddSaving] = useState(false);
 
   const [editUser, setEditUser] = useState(null);
@@ -128,7 +128,7 @@ export default function UsersPage() {
       await api.post('/api/employees', addForm);
       toast.success('User added');
       setShowAdd(false);
-      setAddForm({ name: '', email: '', password: '', phone: '', tlName: '', ryanEmployeeCode: '' });
+      setAddForm({ name: '', email: '', password: '', role: 'employee', phone: '', tlName: '', ryanEmployeeCode: '' });
       fetchUsers();
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to add user');
@@ -268,6 +268,16 @@ export default function UsersPage() {
                     onChange={(e) => setAddForm({ ...addForm, [k]: e.target.value })} className="form-input" />
                 </div>
               ))}
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Role</label>
+                <select value={addForm.role} onChange={(e) => setAddForm({ ...addForm, role: e.target.value })} className="form-input">
+                  <option value="employee">Agent</option>
+                  <option value="tl">Team lead</option>
+                  <option value="manager">Manager</option>
+                  <option value="mis">MIS</option>
+                  <option value="admin">Admin</option>
+                </select>
+              </div>
               <div className="flex gap-2 pt-1">
                 <button type="button" onClick={() => setShowAdd(false)} className="btn-secondary flex-1 justify-center">Cancel</button>
                 <button type="submit" disabled={addSaving} className="btn-primary flex-1 justify-center disabled:opacity-70">
@@ -316,6 +326,16 @@ export default function UsersPage() {
               <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">Email</label>
                 <input type="email" value={editUser.email} disabled className="form-input opacity-60 cursor-not-allowed" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Role</label>
+                <select value={addForm.role} onChange={(e) => setAddForm({ ...addForm, role: e.target.value })} className="form-input">
+                  <option value="employee">Agent</option>
+                  <option value="tl">Team lead</option>
+                  <option value="manager">Manager</option>
+                  <option value="mis">MIS</option>
+                  <option value="admin">Admin</option>
+                </select>
               </div>
               <div className="flex gap-2 pt-1">
                 <button type="button" onClick={() => setEditUser(null)} className="btn-secondary flex-1 justify-center">Cancel</button>

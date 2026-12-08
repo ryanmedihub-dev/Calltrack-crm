@@ -171,6 +171,30 @@ test('MIS passes requireOrgAccess on approved operational writes, while Manager/
   }
 });
 
+test('Admin can create an MIS user via POST /api/employees (role validation accepts mis)', async () => {
+  const origFindOne = User.findOne;
+  const origCreate = User.create;
+  let createdPayload = null;
+  try {
+    User.findOne = async () => null;
+    User.create = async (doc) => {
+      createdPayload = doc;
+      return { ...doc, _id: '64b000000000000000000099', toJSON() { const { password, ...rest } = this; return rest; } };
+    };
+    const r = await req('POST', '/api/employees', {
+      role: 'admin',
+      body: { name: 'MIS Staff', email: 'mis.staff@test.com', password: 'password123', role: 'mis' },
+    });
+    assert.strictEqual(r.status, 201);
+    assert.strictEqual(createdPayload.role, 'mis');
+    assert.strictEqual(r.json.data.role, 'mis');
+    assert.strictEqual(r.json.data.password, undefined);
+  } finally {
+    User.findOne = origFindOne;
+    User.create = origCreate;
+  }
+});
+
 test('MIS cannot escalate privileges via PATCH /api/auth/profile', async () => {
   // Passing only role/isSuperAdmin without name or phone is rejected with 400 (fields ignored).
   const r = await req('PATCH', '/api/auth/profile', {

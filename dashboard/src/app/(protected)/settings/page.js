@@ -64,7 +64,7 @@ export default function SettingsPage() {
   const [pw,        setPw]        = useState({ current:'', next:'', confirm:'' });
   const [prefs,     setPrefs]     = useState(DEFAULT_PREFS);
   const [employees, setEmployees] = useState([]);
-  const [newEmp,    setNewEmp]    = useState({ name:'', email:'', password:'', phone:'', deviceId:'', tlName:'', ryanEmployeeCode:'' });
+  const [newEmp,    setNewEmp]    = useState({ name:'', email:'', password:'', role:'employee', phone:'', deviceId:'', tlName:'', ryanEmployeeCode:'' });
   const [creatingEmp, setCreatingEmp] = useState(false);
   const [empSaving,   setEmpSaving]   = useState(false);
 
@@ -109,7 +109,7 @@ export default function SettingsPage() {
     try {
       await api.post('/api/employees', newEmp);
       toast.success('Employee created');
-      setNewEmp({ name:'', email:'', password:'', phone:'', deviceId:'', tlName:'', ryanEmployeeCode:'' });
+      setNewEmp({ name:'', email:'', password:'', role:'employee', phone:'', deviceId:'', tlName:'', ryanEmployeeCode:'' });
       setCreatingEmp(false); loadEmployees();
     } catch (err) { toast.error(err.response?.data?.error || 'Failed to create employee'); }
     finally { setEmpSaving(false); }
@@ -312,6 +312,16 @@ export default function SettingsPage() {
                           onChange={e=>setNewEmp({...newEmp,[key]:e.target.value})} className="form-input"/>
                       </div>
                     ))}
+                    <div>
+                      <label className="block text-xs font-medium mb-1" style={{ color: '#6B6880' }}>Role</label>
+                      <select value={newEmp.role} onChange={e=>setNewEmp({...newEmp, role:e.target.value})} className="form-input">
+                        <option value="employee">Agent</option>
+                        <option value="tl">Team lead</option>
+                        <option value="manager">Manager</option>
+                        <option value="mis">MIS</option>
+                        <option value="admin">Admin</option>
+                      </select>
+                    </div>
                   </div>
                   <div className="flex gap-2 pt-1">
                     <button onClick={()=>setCreatingEmp(false)} className="btn-secondary flex-1 justify-center">Cancel</button>
