@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const User = require('../models/User');
 const Lead = require('../models/Lead');
-const { protect, isManager, requireFullAccess, scoped, canAccessEmployee, scopeKey } = require('../middleware/auth');
+const { protect, isManager, isAdmin, scoped, canAccessEmployee, scopeKey } = require('../middleware/auth');
 const cache = require('../lib/cache');
 
 // Every write handler below calls this after its DB write resolves — cheaper than picking
@@ -61,7 +61,7 @@ router.get('/tl-names', protect, isManager, async (req, res) => {
 });
 
 // POST /api/employees
-router.post('/', protect, requireFullAccess, async (req, res) => {
+router.post('/', protect, isAdmin, async (req, res) => {
   try {
     const { name, email, password, phone, deviceId, tlName, ryanEmployeeCode, role = 'employee' } = req.body;
     if (!ROLES.includes(role)) return res.status(400).json({ success: false, error: 'Invalid role' });
@@ -92,7 +92,7 @@ router.get('/:id', protect, isManager, async (req, res) => {
 });
 
 // PATCH /api/employees/:id/status
-router.patch('/:id/status', protect, requireFullAccess, async (req, res) => {
+router.patch('/:id/status', protect, isAdmin, async (req, res) => {
   try {
     const { isActive } = req.body;
     if (typeof isActive !== 'boolean') {
@@ -115,7 +115,7 @@ router.patch('/:id/status', protect, requireFullAccess, async (req, res) => {
 });
 
 // PATCH /api/employees/:id/target
-router.patch('/:id/target', protect, requireFullAccess, async (req, res) => {
+router.patch('/:id/target', protect, isAdmin, async (req, res) => {
   try {
     const { dailyTarget } = req.body;
     if (typeof dailyTarget !== 'number' || dailyTarget < 0) {
@@ -131,7 +131,7 @@ router.patch('/:id/target', protect, requireFullAccess, async (req, res) => {
 });
 
 // PUT /api/employees/:id
-router.put('/:id', protect, requireFullAccess, async (req, res) => {
+router.put('/:id', protect, isAdmin, async (req, res) => {
   try {
     const { name, phone, deviceId, tlName, ryanEmployeeCode, role } = req.body;
     if (role !== undefined && !ROLES.includes(role)) return res.status(400).json({ success: false, error: 'Invalid role' });
@@ -156,7 +156,7 @@ router.put('/:id', protect, requireFullAccess, async (req, res) => {
 // frontend can prompt the manager instead of silently orphaning leads.
 // Uses soft deletion: marks isDeleted=true and records deletedAt timestamp.
 // Historical call-log attribution is preserved via the stored employeeName field.
-router.delete('/:id', protect, requireFullAccess, async (req, res) => {
+router.delete('/:id', protect, isAdmin, async (req, res) => {
   try {
     const { reassignTo, deleteLeads } = req.body || {};
     const employee = await User.findOne({ _id: req.params.id, role: 'employee' });

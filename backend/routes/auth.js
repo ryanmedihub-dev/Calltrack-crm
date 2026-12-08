@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
-const { protect, requireFullAccess } = require('../middleware/auth');
+const { protect, isAdmin } = require('../middleware/auth');
 
 // Service accounts (ryan-crm's CALLBY_SERVICE_TOKEN and similar) get a 365-day token
 // instead of the normal 7-day session — see User.isServiceAccount. Deliberately not
@@ -11,8 +11,8 @@ const { protect, requireFullAccess } = require('../middleware/auth');
 const signToken = (id, { longLived = false } = {}) =>
   jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: longLived ? '365d' : '7d' });
 
-// Only authenticated managers can register new accounts; role is always 'employee'
-router.post('/register', protect, requireFullAccess, async (req, res) => {
+// Only authenticated admins can register new accounts; role is always 'employee'
+router.post('/register', protect, isAdmin, async (req, res) => {
   try {
     const { name, email, password, phone, deviceId } = req.body;
     const existing = await User.findOne({ email });

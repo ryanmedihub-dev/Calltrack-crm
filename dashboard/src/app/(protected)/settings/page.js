@@ -156,7 +156,7 @@ export default function SettingsPage() {
               <p className="page-subtitle">{user?.email}</p>
               <div className="flex items-center gap-2 mt-2 flex-wrap">
                 <span className="badge bg-[var(--blue-50)] text-[var(--blue)]">
-                  {isAdmin ? 'Admin' : user?.role === 'tl' ? 'Team lead' : (user?.role || 'User').replace(/^./, (c) => c.toUpperCase())}
+                  {isAdmin ? 'Admin' : user?.role === 'mis' ? 'MIS' : user?.role === 'tl' ? 'Team lead' : (user?.role || 'User').replace(/^./, (c) => c.toUpperCase())}
                 </span>
                 <span className="badge text-xs flex items-center gap-1"
                   style={{ background:'rgba(7,148,85,0.08)', color:'#079455', border:'1px solid rgba(7,148,85,0.22)' }}>

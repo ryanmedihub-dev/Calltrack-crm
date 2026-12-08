@@ -5,7 +5,7 @@ const mongoose = require('mongoose');
 const Lead = require('../models/Lead');
 const CallLog = require('../models/CallLog');
 const User = require('../models/User');
-const { protect, isManager, requireFullAccess, scoped, canAccessEmployee } = require('../middleware/auth');
+const { protect, isManager, requireOrgAccess, scoped, canAccessEmployee } = require('../middleware/auth');
 const normalizePhone = require('../lib/normalizePhone');
 const { logAction } = require('../lib/audit');
 const { createPendingDownloadJob, completeDownloadJob, failDownloadJob, MAX_CONTENT_BYTES } = require('../lib/downloadJobs');
@@ -506,7 +506,7 @@ router.post('/bulk-upload', protect, async (req, res) => {
 });
 
 // POST /api/leads/bulk-assign (must be before /:id routes)
-router.post('/bulk-assign', protect, requireFullAccess, async (req, res) => {
+router.post('/bulk-assign', protect, requireOrgAccess, async (req, res) => {
   try {
     const { leadIds, employeeId } = req.body;
     if (!Array.isArray(leadIds) || !leadIds.length) return res.status(400).json({ success: false, error: 'leadIds array required' });
@@ -520,7 +520,7 @@ router.post('/bulk-assign', protect, requireFullAccess, async (req, res) => {
 });
 
 // POST /api/leads/bulk-transfer (must be before /:id routes)
-router.post('/bulk-transfer', protect, requireFullAccess, async (req, res) => {
+router.post('/bulk-transfer', protect, requireOrgAccess, async (req, res) => {
   try {
     const { leadIds, toEmployeeId } = req.body;
     if (!Array.isArray(leadIds) || !leadIds.length) return res.status(400).json({ success: false, error: 'leadIds array required' });
@@ -532,7 +532,7 @@ router.post('/bulk-transfer', protect, requireFullAccess, async (req, res) => {
 });
 
 // DELETE /api/leads/bulk-delete (must be before /:id routes)
-router.delete('/bulk-delete', protect, requireFullAccess, async (req, res) => {
+router.delete('/bulk-delete', protect, requireOrgAccess, async (req, res) => {
   try {
     const { leadIds } = req.body;
     if (!Array.isArray(leadIds) || !leadIds.length) return res.status(400).json({ success: false, error: 'leadIds array required' });
@@ -834,7 +834,7 @@ router.put('/:id', protect, async (req, res) => {
 });
 
 // DELETE /api/leads/:id
-router.delete('/:id', protect, requireFullAccess, async (req, res) => {
+router.delete('/:id', protect, requireOrgAccess, async (req, res) => {
   try {
     const lead = await Lead.findByIdAndDelete(req.params.id);
     if (!lead) return res.status(404).json({ success: false, error: 'Lead not found' });
@@ -867,7 +867,7 @@ router.post('/:id/note', protect, async (req, res) => {
 });
 
 // PATCH /api/leads/:id/link-call
-router.patch('/:id/link-call', protect, requireFullAccess, async (req, res) => {
+router.patch('/:id/link-call', protect, requireOrgAccess, async (req, res) => {
   try {
     const { callId } = req.body;
     if (!callId) return res.status(400).json({ success: false, error: 'callId required' });

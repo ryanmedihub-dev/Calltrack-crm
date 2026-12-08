@@ -6,7 +6,7 @@ import Cookies from 'js-cookie';
 import { MotionConfig } from 'framer-motion';
 import Sidebar from '../../components/Sidebar';
 import TopBar  from '../../components/TopBar';
-import { isAuthenticated, isAdminUser, isAdminOnlyPath } from '../../lib/auth';
+import { isAuthenticated, isAdminUser, isMisUser, isAdminOnlyPath } from '../../lib/auth';
 import api from '../../lib/api';
 
 function LoadingScreen() {
@@ -44,7 +44,7 @@ export default function ProtectedLayout({ children }) {
       Cookies.remove('token');
       router.push('/login');
     } else if (!isAdminUser(user) && isAdminOnlyPath(pathname)) {
-      router.replace('/team');
+      router.replace(isMisUser(user) ? '/dashboard' : '/team');
     }
   }, [user, pathname, router]);
 

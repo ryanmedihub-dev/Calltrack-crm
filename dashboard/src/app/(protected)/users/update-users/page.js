@@ -23,6 +23,7 @@ const ROLES = [
   { value: 'employee', label: 'Agent', hint: 'Uses the mobile app; no dashboard access.' },
   { value: 'tl', label: 'Team lead', hint: 'Sees only employees whose TL name matches their name.' },
   { value: 'manager', label: 'Manager', hint: 'Sees only employees whose TL name matches their name.' },
+  { value: 'mis', label: 'MIS', hint: 'Org-wide CRM operations & reports; cannot manage employee accounts.' },
   { value: 'admin', label: 'Admin', hint: 'Sees and manages everything.' },
 ];
 const roleLabel = (r) => ROLES.find((x) => x.value === r)?.label || 'Agent';

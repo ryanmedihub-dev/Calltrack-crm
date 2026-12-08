@@ -13,12 +13,22 @@ function hasFullAccess(user) {
   return isSystemAdmin(user) || user?.isServiceAccount === true;
 }
 
+// MIS staff get org-wide CRM visibility and operational access, but NO employee/user CRUD
+// or account-administration privileges.
+function isMisUser(user) {
+  return Boolean(user && user.role === 'mis');
+}
+
+function hasOrgReadAccess(user) {
+  return hasFullAccess(user) || isMisUser(user);
+}
+
 // The employee ids whose data this user may see. null = everything.
 // Manager/TL: employees whose tlName matches the manager/TL's account name, ignoring case and
 // surrounding spaces (flat, no chain).
 // Employee: only themselves.
 async function teamIdsFor(user) {
-  if (hasFullAccess(user)) return null;
+  if (hasOrgReadAccess(user)) return null;
   if (user.role === 'manager' || user.role === 'tl') {
     return User.distinct('_id', { role: 'employee', tlName: tlNameMatch(user.name) });
   }
@@ -67,9 +77,9 @@ function scopeKey(req) {
 
 // ── Gates ──
 
-// Dashboard read access: admins (everything) plus managers/TLs (their own team, via req.teamIds).
+// Dashboard read access: admins & MIS (everything) plus managers/TLs (their own team, via req.teamIds).
 const isManager = (req, res, next) => {
-  if (!hasFullAccess(req.user) && req.user.role !== 'manager' && req.user.role !== 'tl') {
+  if (!hasOrgReadAccess(req.user) && req.user.role !== 'manager' && req.user.role !== 'tl') {
     return res.status(403).json({ success: false, error: 'Manager access required' });
   }
   next();
@@ -99,7 +109,15 @@ const requireFullAccess = (req, res, next) => {
   next();
 };
 
+// Org-wide operational CRM endpoints: admins + service accounts + MIS (excludes managers/TLs/employees).
+const requireOrgAccess = (req, res, next) => {
+  if (!hasOrgReadAccess(req.user)) {
+    return res.status(403).json({ success: false, error: 'Admin or MIS access required' });
+  }
+  next();
+};
+
 module.exports = {
-  protect, isManager, isEmployee, isAdmin, requireFullAccess,
-  isSystemAdmin, hasFullAccess, scoped, canAccessEmployee, scopeKey,
+  protect, isManager, isEmployee, isAdmin, requireFullAccess, requireOrgAccess,
+  isSystemAdmin, isMisUser, hasFullAccess, hasOrgReadAccess, scoped, canAccessEmployee, scopeKey,
 };
