@@ -92,30 +92,6 @@ function TargetCell({ employeeId, initial, onSaved }) {
   );
 }
 
-/* Active/Inactive toggle, backed by PATCH /api/employees/:id/status */
-function StatusToggle({ employeeId, active, onSaved }) {
-  const [busy, setBusy] = useState(false);
-  const isAdmin = useIsAdmin();
-  const toggle = async () => {
-    setBusy(true);
-    try {
-      await api.patch(`/api/employees/${employeeId}/status`, { isActive: !active });
-      toast.success(!active ? 'Marked active' : 'Marked inactive');
-      onSaved?.(!active);
-    } catch {
-      toast.error('Failed to update status');
-    } finally {
-      setBusy(false);
-    }
-  };
-  if (!isAdmin) return <StatusPill active={active} />;
-  return (
-    <button onClick={toggle} disabled={busy} className="disabled:opacity-50">
-      <StatusPill active={active} />
-    </button>
-  );
-}
-
 export default function EmployeeReportsPage() {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('summary');
@@ -453,7 +429,7 @@ export default function EmployeeReportsPage() {
       {activeTab === 'directory' && (
         <div className="bg-white rounded-xl border border-gray-200 p-5">
           <h3 className="text-sm font-bold text-gray-900 mb-1">Employee Directory</h3>
-          <p className="text-xs text-gray-500 mb-4">Full roster — click a status pill or target value to edit it directly</p>
+          <p className="text-xs text-gray-500 mb-4">Full roster — click a target value to edit it directly</p>
           <DataTable
             loading={loading}
             pageSize={25}
@@ -473,7 +449,7 @@ export default function EmployeeReportsPage() {
               { key: 'phone', label: 'Phone', searchable: false },
               {
                 key: 'isActive', label: 'Status', sortable: false, searchable: false,
-                render: (r) => <StatusToggle employeeId={r.employeeId} active={r.isActive} onSaved={(v) => applyOverride(r.employeeId, { isActive: v })} />,
+                render: (r) => <StatusPill active={r.isActive} />,
               },
               {
                 key: 'dailyTarget', label: 'Daily Target', align: 'right', sortable: false, searchable: false,

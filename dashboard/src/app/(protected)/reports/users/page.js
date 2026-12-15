@@ -12,13 +12,6 @@ function CloseIco() {
 function EditIco() {
   return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" /></svg>;
 }
-function TrashIco() {
-  return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg>;
-}
-function WarningIco() {
-  return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg>;
-}
-
 // One neutral avatar colour: colour is reserved for meaning, not identity.
 const AVATAR_COLORS = ['#524F63'];
 function avatarColor(id) {
@@ -28,26 +21,12 @@ function avatarColor(id) {
   return AVATAR_COLORS[hash % AVATAR_COLORS.length];
 }
 
-function StatusToggle({ user, onSaved }) {
-  const [busy, setBusy] = useState(false);
-  const toggle = async () => {
-    setBusy(true);
-    try {
-      await api.patch(`/api/employees/${user._id}/status`, { isActive: !user.isActive });
-      toast.success(!user.isActive ? 'Marked active' : 'Marked inactive');
-      onSaved({ ...user, isActive: !user.isActive });
-    } catch {
-      toast.error('Failed to update status');
-    } finally {
-      setBusy(false);
-    }
-  };
+function StatusPill({ active }) {
   return (
-    <button onClick={toggle} disabled={busy}
-      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium disabled:opacity-50 ${user.isActive ? 'text-emerald-700 bg-emerald-50' : 'text-ink-3 bg-gray-100'}`}>
-      <span className={`w-1.5 h-1.5 rounded-full ${user.isActive ? 'bg-emerald-500' : 'bg-gray-400'}`} />
-      {user.isActive ? 'Active' : 'Inactive'}
-    </button>
+    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium ${active ? 'text-emerald-700 bg-emerald-50' : 'text-ink-3 bg-gray-100'}`}>
+      <span className={`w-1.5 h-1.5 rounded-full ${active ? 'bg-emerald-500' : 'bg-gray-400'}`} />
+      {active ? 'Active' : 'Inactive'}
+    </span>
   );
 }
 
@@ -103,9 +82,6 @@ export default function UsersPage() {
   const [editForm, setEditForm] = useState({ name: '', phone: '', deviceId: '', tlName: '', ryanEmployeeCode: '' });
   const [editSaving, setEditSaving] = useState(false);
 
-  const [deleteUser, setDeleteUser] = useState(null);
-  const [deleting, setDeleting] = useState(false);
-
   const fetchUsers = useCallback(async (q = search) => {
     setLoading(true);
     try {
@@ -153,20 +129,6 @@ export default function UsersPage() {
     }
   };
 
-  const handleDelete = async () => {
-    setDeleting(true);
-    try {
-      await api.delete(`/api/employees/${deleteUser._id}`);
-      toast.success('User deleted');
-      setUsers((list) => list.filter((u) => u._id !== deleteUser._id));
-      setDeleteUser(null);
-    } catch (err) {
-      toast.error(err.response?.data?.error || 'Failed to delete user');
-    } finally {
-      setDeleting(false);
-    }
-  };
-
   const total = users.length;
   const active = users.filter((u) => u.isActive).length;
 
@@ -189,7 +151,7 @@ export default function UsersPage() {
     { key: 'ryanEmployeeCode', label: 'Employee ID', render: (u) => u.ryanEmployeeCode || '—' },
     { key: 'phone', label: 'Phone', render: (u) => u.phone || '—' },
     { key: 'tlName', label: 'TL Name', render: (u) => u.tlName || '—' },
-    { key: 'isActive', label: 'Status', sortable: false, searchable: false, render: (u) => <StatusToggle user={u} onSaved={patchLocal} /> },
+    { key: 'isActive', label: 'Status', sortable: false, searchable: false, render: (u) => <StatusPill active={u.isActive} /> },
     { key: 'dailyTarget', label: 'Daily Target', align: 'right', sortable: false, searchable: false, render: (u) => <TargetCell user={u} onSaved={patchLocal} /> },
     { key: 'createdAt', label: 'Joined', align: 'right', searchable: false, render: (u) => fmtDate(u.createdAt) },
     {
@@ -199,10 +161,6 @@ export default function UsersPage() {
           <button onClick={() => openEdit(u)} title="Edit"
             className="w-7 h-7 rounded-lg flex items-center justify-center text-gray-500 hover:text-blue-600 hover:bg-blue-50 transition-colors">
             <EditIco />
-          </button>
-          <button onClick={() => setDeleteUser(u)} title="Delete"
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-gray-500 hover:text-red-600 hover:bg-red-50 transition-colors">
-            <TrashIco />
           </button>
         </div>
       ),
@@ -215,7 +173,7 @@ export default function UsersPage() {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="page-title">Users</h1>
-          <p className="page-subtitle">{total} user{total === 1 ? '' : 's'} · manage accounts, status and daily targets</p>
+          <p className="page-subtitle">{total} user{total === 1 ? '' : 's'} · manage accounts and daily targets</p>
         </div>
         <button onClick={() => setShowAdd(true)} className="btn-primary">+ Add User</button>
       </div>
@@ -328,27 +286,6 @@ export default function UsersPage() {
         </div>
       )}
 
-      {/* ── Delete Confirm Modal ── */}
-      {deleteUser && (
-        <div className="fixed inset-0 flex items-center justify-center z-50 p-4 modal-overlay" style={{ background: 'rgba(26,23,38,0.50)', backdropFilter: 'blur(5px)' }}>
-          <div className="w-full max-w-sm rounded-xl modal-content bg-white border border-gray-200 shadow-2xl p-5">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-full bg-red-50 text-red-500 flex items-center justify-center shrink-0"><WarningIco /></div>
-              <div>
-                <h3 className="font-bold text-sm text-gray-900">Delete {deleteUser.name}?</h3>
-                <p className="text-xs text-gray-500 mt-1">This permanently removes their account. Their existing call logs and lead assignments are not deleted. This can't be undone.</p>
-              </div>
-            </div>
-            <div className="flex gap-2 pt-4">
-              <button onClick={() => setDeleteUser(null)} className="btn-secondary flex-1 justify-center">Cancel</button>
-              <button onClick={handleDelete} disabled={deleting}
-                className="flex-1 justify-center inline-flex items-center px-4 py-2 rounded-lg text-sm font-medium text-white bg-red-600 hover:bg-red-700 transition-colors disabled:opacity-70">
-                {deleting ? 'Deleting…' : 'Delete'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

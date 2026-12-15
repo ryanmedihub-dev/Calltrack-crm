@@ -18,7 +18,7 @@ const NAV_CARDS = [
   { href:'/users/overview',      label:'Overview',      desc:'See all system users at a glance', Icon:UsersIco,    color:'#7C3AED', bg:'#F5F3FF' },
   { href:'/users/active',        label:'Active Users',  desc:'View currently active and online users', Icon:ActivityIco, color:'#079455', bg:'#ECFDF3' },
   { href:'/users/update-users',  label:'Update Users',  desc:'Edit user profiles, roles, and details', Icon:EditIco,     color:'#B54708', bg:'#FFFAEB' },
-  { href:'/users/remove-users',  label:'Remove Users',  desc:'Deactivate or permanently remove users', Icon:TrashIco,    color:'#D92D20', bg:'#FEF3F2' },
+  { href:'/users/remove-users',  label:'Deactivate & Delete',  desc:'Mark users inactive or delete them. Needs your admin password', Icon:TrashIco,    color:'#D92D20', bg:'#FEF3F2' },
   { href:'/reports/users',       label:'Users Report',  desc:'Detailed report on user accounts and roles', Icon:ReportIco,   color:'#524F63', bg:'#F4F3F8' },
 ];
 

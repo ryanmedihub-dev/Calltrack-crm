@@ -1,8 +1,7 @@
 'use client';
 import { useEffect, useState, useCallback } from 'react';
 import api from '../../../../lib/api';
-import { getAllEmployeesSafe } from '../../../../lib/employees';
-import { DataTable } from '../../../../components/report-shared';
+import { DataTable, PageHeader } from '../../../../components/report-shared';
 import MultiSelect from '../../../../components/MultiSelect';
 
 function Ico({ size=16, children }) {
@@ -24,7 +23,47 @@ const ROLE_COLORS = {
   supervisor:{ color:'#B54708', bg:'#FFFAEB' },
 };
 
+// The page stays locked until the admin re-enters their password. It lives only in memory, so
+// leaving or reloading locks it again; the API re-checks it on every action.
 export default function RemoveUsersPage() {
+  const [adminPassword, setAdminPassword] = useState('');
+  return adminPassword ? <ManageUsers adminPassword={adminPassword} /> : <PasswordGate onUnlock={setAdminPassword} />;
+}
+
+function PasswordGate({ onUnlock }) {
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true); setError('');
+    try {
+      await api.post('/api/auth/verify-password', { adminPassword: password });
+      onUnlock(password);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Couldn’t check the password. Try again.');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div>
+      <PageHeader title="Deactivate & delete users" description="Enter your admin password to open this page." />
+      <form onSubmit={submit} className="panel p-5 max-w-sm">
+        <label className="block">
+          <span className="form-label">Admin password</span>
+          <input type="password" required autoFocus autoComplete="current-password" className="form-input"
+            aria-invalid={!!error} value={password} onChange={(e) => setPassword(e.target.value)} />
+          {error && <span className="form-error block" role="alert">{error}</span>}
+        </label>
+        <button type="submit" disabled={busy} className="btn-primary mt-4">{busy ? 'Checking…' : 'Open page'}</button>
+      </form>
+    </div>
+  );
+}
+
+function ManageUsers({ adminPassword }) {
   const [users,   setUsers]   = useState([]);
   const [loading, setLoading] = useState(true);
   // modal: { user, action: 'deactivate'|'activate'|'delete', leadCount, choice: 'reassign'|'deleteLeads', reassignTo }
@@ -34,7 +73,9 @@ export default function RemoveUsersPage() {
 
   const load = useCallback(()=>{
     setLoading(true);
-    getAllEmployeesSafe(api).then(emps=>setUsers(emps||[])).catch(()=>{}).finally(()=>setLoading(false));
+    // /api/users rather than /api/employees: team leads and managers are managed here too.
+    api.get('/api/users', { params: { limit: 10000 } }).then(r=>setUsers(r.data.data||[]))
+      .catch(()=>showToast('Couldn’t load users. Reload the page to try again.')).finally(()=>setLoading(false));
   },[]);
 
   useEffect(()=>{ load(); },[load]);
@@ -62,10 +103,10 @@ export default function RemoveUsersPage() {
     setBusy(true);
     try {
       if (modal.action==='deactivate') {
-        await api.patch(`/api/employees/${modal.user._id}/status`, { isActive: false });
+        await api.patch(`/api/employees/${modal.user._id}/status`, { isActive: false, adminPassword });
         showToast(`${modal.user.name} has been deactivated.`);
       } else if (modal.action==='activate') {
-        await api.patch(`/api/employees/${modal.user._id}/status`, { isActive: true });
+        await api.patch(`/api/employees/${modal.user._id}/status`, { isActive: true, adminPassword });
         showToast(`${modal.user.name} has been reactivated.`);
       } else {
         if (modal.leadCount > 0 && modal.choice === 'reassign' && !modal.reassignTo) {
@@ -76,7 +117,7 @@ export default function RemoveUsersPage() {
         const body = modal.leadCount > 0
           ? (modal.choice === 'reassign' ? { reassignTo: modal.reassignTo } : { deleteLeads: true })
           : {};
-        await api.delete(`/api/employees/${modal.user._id}`, { data: body });
+        await api.delete(`/api/employees/${modal.user._id}`, { data: { ...body, adminPassword } });
         showToast(`${modal.user.name} has been removed.`);
       }
       load();
@@ -156,7 +197,7 @@ export default function RemoveUsersPage() {
                       <div className="mt-2">
                         <MultiSelect multiple={false} placeholder="Select employee…" ariaLabel="Reassign leads to"
                           value={modal.reassignTo} onChange={(v)=>setModal(m=>({...m, reassignTo:v}))}
-                          options={users.filter(u=>u._id!==modal.user._id && (u.role||'agent')!=='admin').map((u)=>[u._id, u.name])} />
+                          options={users.filter(u=>u._id!==modal.user._id && u.role==='employee' && u.isActive!==false).map((u)=>[u._id, u.name])} />
                       </div>
                     )}
                   </div>
@@ -183,12 +224,7 @@ export default function RemoveUsersPage() {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="page-title">Remove Users</h2>
-          <p className="page-subtitle">Deactivate or permanently remove system users</p>
-        </div>
-      </div>
+      <PageHeader title="Deactivate & delete users" description="Mark accounts inactive, reactivate them, or delete them" />
 
       {/* Warning banner */}
       <div className="rounded-xl p-4 flex items-start gap-3" style={{ background:'#FEF3F2', border:'1px solid #FEF3F2' }}>
@@ -259,8 +295,8 @@ export default function RemoveUsersPage() {
                 render: (u) => {
                   const r = u.role||'agent';
                   const ws = u.isActive===false ? 'inactive' : 'active';
-                  const isAdmin = r==='admin';
-                  return isAdmin ? (
+                  const isAdmin = r==='admin' || u.isSuperAdmin;
+                  return isAdmin && ws==='active' ? (
                     <p className="text-right text-xs text-ink-4">Protected</p>
                   ) : (
                     <div className="flex items-center justify-end gap-1">
@@ -277,12 +313,14 @@ export default function RemoveUsersPage() {
                           <PlayIco s={12}/> Reactivate
                         </button>
                       )}
-                      <button
-                        onClick={()=>openDeleteModal(u)}
-                        aria-label={`Delete ${u.name || 'user'}`} title="Delete permanently"
-                        className="btn-ghost btn-sm btn-icon w-8 ml-2 hover:!text-behind hover:!bg-[var(--behind-50)]">
-                        <TrashIco s={14}/>
-                      </button>
+                      {!isAdmin && (
+                        <button
+                          onClick={()=>openDeleteModal(u)}
+                          aria-label={`Delete ${u.name || 'user'}`} title="Delete permanently"
+                          className="btn-ghost btn-sm btn-icon w-8 ml-2 hover:!text-behind hover:!bg-[var(--behind-50)]">
+                          <TrashIco s={14}/>
+                        </button>
+                      )}
                     </div>
                   );
                 },

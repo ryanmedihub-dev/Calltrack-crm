@@ -99,7 +99,25 @@ const requireFullAccess = (req, res, next) => {
   next();
 };
 
+// Re-checks the signed-in admin's own password (body.adminPassword) before deactivating or
+// deleting accounts. Use after `protect, isAdmin`. Never 401: the dashboard signs out on 401.
+const requireAdminPassword = async (req, res, next) => {
+  try {
+    const { adminPassword } = req.body || {};
+    if (typeof adminPassword !== 'string' || !adminPassword) {
+      return res.status(403).json({ success: false, error: 'Admin password required' });
+    }
+    const admin = await User.findById(req.user._id).select('+password');
+    if (!admin || !(await admin.comparePassword(adminPassword))) {
+      return res.status(403).json({ success: false, error: 'Incorrect admin password' });
+    }
+    next();
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+};
+
 module.exports = {
-  protect, isManager, isEmployee, isAdmin, requireFullAccess,
+  protect, isManager, isEmployee, isAdmin, requireFullAccess, requireAdminPassword,
   isSystemAdmin, hasFullAccess, scoped, canAccessEmployee, scopeKey,
 };

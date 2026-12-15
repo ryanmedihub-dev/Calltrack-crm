@@ -1,8 +1,9 @@
 const express = require('express');
 const router = express.Router();
+const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const Lead = require('../models/Lead');
-const { protect, isManager, requireFullAccess, scoped, canAccessEmployee, scopeKey } = require('../middleware/auth');
+const { protect, isManager, isAdmin, requireFullAccess, requireAdminPassword, hasFullAccess, scoped, canAccessEmployee, scopeKey } = require('../middleware/auth');
 const cache = require('../lib/cache');
 
 // Every write handler below calls this after its DB write resolves — cheaper than picking
@@ -92,11 +93,16 @@ router.get('/:id', protect, isManager, async (req, res) => {
 });
 
 // PATCH /api/employees/:id/status
-router.patch('/:id/status', protect, requireFullAccess, async (req, res) => {
+router.patch('/:id/status', protect, isAdmin, requireAdminPassword, async (req, res) => {
   try {
     const { isActive } = req.body;
     if (typeof isActive !== 'boolean') {
       return res.status(400).json({ success: false, error: 'isActive must be a boolean' });
+    }
+    const target = await User.findById(req.params.id);
+    if (!target) return res.status(404).json({ success: false, error: 'Employee not found' });
+    if (!isActive && hasFullAccess(target)) {
+      return res.status(400).json({ success: false, error: 'Admin and integration accounts cannot be deactivated' });
     }
     // Reactivating an employee also clears the soft-deletion flag so they
     // appear in active employee lists again.
@@ -133,13 +139,26 @@ router.patch('/:id/target', protect, requireFullAccess, async (req, res) => {
 // PUT /api/employees/:id
 router.put('/:id', protect, requireFullAccess, async (req, res) => {
   try {
-    const { name, phone, deviceId, tlName, ryanEmployeeCode, role } = req.body;
+    const { name, email, password, phone, deviceId, tlName, ryanEmployeeCode, role } = req.body;
     if (role !== undefined && !ROLES.includes(role)) return res.status(400).json({ success: false, error: 'Invalid role' });
     if (ryanEmployeeCode) {
       const dupe = await User.findOne({ ryanEmployeeCode, _id: { $ne: req.params.id } });
       if (dupe) return res.status(400).json({ success: false, error: 'Employee ID already in use' });
     }
     const update = { name, phone, deviceId, tlName, role };
+    if (email !== undefined) {
+      update.email = String(email).trim().toLowerCase();
+      if (!update.email) return res.status(400).json({ success: false, error: 'Email is required' });
+      const dupe = await User.findOne({ email: update.email, _id: { $ne: req.params.id } });
+      if (dupe) return res.status(400).json({ success: false, error: 'Email already registered' });
+    }
+    if (password) {
+      if (typeof password !== 'string' || password.length < 6) {
+        return res.status(400).json({ success: false, error: 'Password must be at least 6 characters' });
+      }
+      // findByIdAndUpdate skips the model's pre-save hash, so hash here.
+      update.password = await bcrypt.hash(password, 10);
+    }
     if (ryanEmployeeCode !== undefined) update.ryanEmployeeCode = ryanEmployeeCode || null;
     const employee = await User.findByIdAndUpdate(req.params.id, update, { new: true }).select(SAFE_EMPLOYEE_FIELDS).lean();
     if (!employee) return res.status(404).json({ success: false, error: 'Employee not found' });
@@ -156,11 +175,14 @@ router.put('/:id', protect, requireFullAccess, async (req, res) => {
 // frontend can prompt the manager instead of silently orphaning leads.
 // Uses soft deletion: marks isDeleted=true and records deletedAt timestamp.
 // Historical call-log attribution is preserved via the stored employeeName field.
-router.delete('/:id', protect, requireFullAccess, async (req, res) => {
+router.delete('/:id', protect, isAdmin, requireAdminPassword, async (req, res) => {
   try {
     const { reassignTo, deleteLeads } = req.body || {};
-    const employee = await User.findOne({ _id: req.params.id, role: 'employee' });
+    const employee = await User.findById(req.params.id);
     if (!employee) return res.status(404).json({ success: false, error: 'Employee not found' });
+    if (hasFullAccess(employee)) {
+      return res.status(400).json({ success: false, error: 'Admin and integration accounts cannot be deleted' });
+    }
 
     const leadCount = await Lead.countDocuments({ assignedTo: employee._id });
     if (leadCount > 0) {

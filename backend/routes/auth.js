@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
-const { protect, requireFullAccess } = require('../middleware/auth');
+const { protect, isAdmin, requireFullAccess, requireAdminPassword } = require('../middleware/auth');
 
 // Service accounts (ryan-crm's CALLBY_SERVICE_TOKEN and similar) get a 365-day token
 // instead of the normal 7-day session — see User.isServiceAccount. Deliberately not
@@ -64,6 +64,9 @@ router.get('/me', protect, async (req, res) => {
     return res.status(500).json({ success: false, error: err.message });
   }
 });
+
+// Unlocks the dashboard's deactivate/delete page. The actions themselves re-check the password.
+router.post('/verify-password', protect, isAdmin, requireAdminPassword, (_req, res) => res.json({ success: true }));
 
 router.post('/change-password', protect, async (req, res) => {
   try {

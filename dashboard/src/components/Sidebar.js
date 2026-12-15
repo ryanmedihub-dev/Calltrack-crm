@@ -279,7 +279,7 @@ export const NAV = [
       { href: "/users/overview", label: "Overview" },
       { href: "/users/active", label: "Active users" },
       { href: "/users/update-users", label: "Add & edit users" },
-      { href: "/users/remove-users", label: "Remove users" },
+      { href: "/users/remove-users", label: "Deactivate & delete" },
     ],
   },
   { section: "More" },

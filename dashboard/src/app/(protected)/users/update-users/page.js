@@ -16,9 +16,7 @@ const PlusIco = () => <Ico size={15}><line x1="12" y1="5" x2="12" y2="19" /><lin
 const EyeIco = () => <Ico size={15}><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></Ico>;
 const EyeOffIco = () => <Ico size={15}><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" /><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" /><line x1="1" y1="1" x2="23" y2="23" /></Ico>;
 
-// The User model's only status field is the boolean `isActive` — writes go through
-// PATCH /:id/status (the only route that persists it); PUT /:id ignores status.
-const EMPTY = { name: '', email: '', phone: '', role: 'employee', status: 'active', password: '', confirmPassword: '', tlName: '', ryanEmployeeCode: '' };
+const EMPTY = { name: '', email: '', phone: '', role: 'employee', password: '', confirmPassword: '', tlName: '', ryanEmployeeCode: '' };
 const ROLES = [
   { value: 'employee', label: 'Agent', hint: 'Uses the mobile app; no dashboard access.' },
   { value: 'tl', label: 'Team lead', hint: 'Sees only employees whose TL name matches their name.' },
@@ -29,7 +27,6 @@ const roleLabel = (r) => ROLES.find((x) => x.value === r)?.label || 'Agent';
 const toForm = (u) => ({
   name: u.name || '', email: u.email || '', phone: u.phone || '',
   role: ROLES.some((r) => r.value === u.role) ? u.role : 'employee', // never send an invalid role
-  status: u.isActive === false ? 'inactive' : 'active',
   password: '', confirmPassword: '', tlName: u.tlName || '', ryanEmployeeCode: u.ryanEmployeeCode || '',
 });
 const initials = (n) => (n || '?').split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
@@ -138,10 +135,6 @@ export default function UpdateUsersPage() {
       if (form.password) body.password = form.password;
       if (mode === 'edit' && selected) {
         await api.put(`/api/employees/${selected._id}`, body);
-        const wantActive = form.status === 'active';
-        if (wantActive !== (selected.isActive !== false)) {
-          await api.patch(`/api/employees/${selected._id}/status`, { isActive: wantActive });
-        }
         toast.success(`Saved ${form.name}`);
         load(selected._id);
       } else {
@@ -236,8 +229,8 @@ export default function UpdateUsersPage() {
                   <Input label="Full name" required full>
                     <input required className="form-input" placeholder="Raj Sharma" value={form.name} onChange={(e) => setF('name', e.target.value)} />
                   </Input>
-                  <Input label="Email" required={mode === 'add'} hint="Used to sign in.">
-                    <input type="email" required={mode === 'add'} className="form-input" placeholder="raj@company.com" value={form.email} onChange={(e) => setF('email', e.target.value)} />
+                  <Input label="Email" required hint="Used to sign in.">
+                    <input type="email" required className="form-input" placeholder="raj@company.com" value={form.email} onChange={(e) => setF('email', e.target.value)} />
                   </Input>
                   <Input label="Phone">
                     <input type="tel" className="form-input tabular-nums" placeholder="98765 43210" value={form.phone} onChange={(e) => setF('phone', e.target.value)} />
@@ -259,21 +252,10 @@ export default function UpdateUsersPage() {
                   </Input>
                 </Section>
 
-                <Section title="Access" desc="Inactive users can’t sign in. Their history stays in reports.">
-                  <div className="sm:col-span-2">
-                    <span className="form-label">Status</span>
-                    <div className="seg" role="radiogroup" aria-label="Status">
-                      {[['active', 'Active'], ['inactive', 'Inactive']].map(([k, l]) => (
-                        <button type="button" key={k} role="radio" aria-checked={form.status === k} aria-pressed={form.status === k} onClick={() => setF('status', k)}>{l}</button>
-                      ))}
-                    </div>
-                  </div>
-                </Section>
-
                 <Section title="Password" desc={mode === 'add' ? 'They’ll use this to sign in.' : 'Leave blank to keep their current password.'}>
                   <Input label={mode === 'add' ? 'Password' : 'New password'} required={mode === 'add'}>
                     <span className="relative block">
-                      <input required={mode === 'add'} type={showPwd ? 'text' : 'password'} autoComplete="new-password"
+                      <input required={mode === 'add'} minLength={6} type={showPwd ? 'text' : 'password'} autoComplete="new-password"
                         className="form-input pr-10" value={form.password} onChange={(e) => setF('password', e.target.value)} />
                       <button type="button" onClick={() => setShowPwd((v) => !v)} aria-label={showPwd ? 'Hide password' : 'Show password'}
                         className="absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-md flex items-center justify-center text-ink-3 hover:text-ink hover:bg-gray-100">

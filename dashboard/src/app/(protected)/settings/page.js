@@ -115,20 +115,6 @@ export default function SettingsPage() {
     finally { setEmpSaving(false); }
   };
 
-  const toggleEmpStatus = async (emp) => {
-    try {
-      await api.patch(`/api/employees/${emp._id}/status`, { isActive:!emp.isActive });
-      toast.success(`${emp.name} ${!emp.isActive?'activated':'deactivated'}`);
-      loadEmployees();
-    } catch { toast.error('Failed to update status'); }
-  };
-
-  const deleteEmployee = async (emp) => {
-    if (!confirm(`Delete ${emp.name}? This cannot be undone.`)) return;
-    try { await api.delete(`/api/employees/${emp._id}`); toast.success(`${emp.name} deleted`); loadEmployees(); }
-    catch { toast.error('Failed to delete employee'); }
-  };
-
   const updatePref = (key, val) => { const u = { ...prefs, [key]:val }; setPrefs(u); savePrefs(u); };
   const initials   = user?.name ? user.name.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase() : '?';
 
@@ -261,22 +247,6 @@ export default function SettingsPage() {
                         : { background:'#F4F3F8', color:'#6B6880', border:'1px solid #E9E7EF' }}>
                       {emp.isActive !== false ? 'Active' : 'Inactive'}
                     </span>
-                    <button onClick={()=>toggleEmpStatus(emp)}
-                      className="text-xs px-2 py-1 rounded-lg transition-all"
-                      style={{ border:'1px dashed #E9E7EF', color:'#6B6880' }}
-                      onMouseEnter={e=>{e.currentTarget.style.borderColor='#EDE9FE';e.currentTarget.style.color='#7C3AED';}}
-                      onMouseLeave={e=>{e.currentTarget.style.borderColor='#E9E7EF';e.currentTarget.style.color='#6B6880';}}>
-                      {emp.isActive !== false ? 'Deactivate' : 'Activate'}
-                    </button>
-                    <button onClick={()=>deleteEmployee(emp)}
-                      className="p-1.5 rounded-lg transition-colors"
-                      style={{ color: '#6B6880' }}
-                      onMouseEnter={e=>{e.currentTarget.style.background='#FEF3F2';e.currentTarget.style.color='#D92D20';}}
-                      onMouseLeave={e=>{e.currentTarget.style.background='';e.currentTarget.style.color='#A19DB2';}}>
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                        <polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
-                      </svg>
-                    </button>
                   </div>
                 </div>
               ))}

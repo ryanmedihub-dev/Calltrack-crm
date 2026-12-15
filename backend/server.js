@@ -126,6 +126,13 @@ const authLimiter    = rateLimit({
   store: store('auth'), passOnStoreError: true,
   message: { success: false, error: 'Too many login attempts. Please wait a few minutes and try again.' },
 });
+// Admin-password checks: only failures count, so bulk deactivations aren't throttled.
+const adminPasswordLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, max: 20, standardHeaders: true, legacyHeaders: false,
+  keyGenerator: apiKeyGenerator, skipSuccessfulRequests: true,
+  store: store('adminpw'), passOnStoreError: true,
+  message: { success: false, error: 'Too many password attempts. Please wait a few minutes and try again.' },
+});
 // 5 registrations per hour — prevents bulk account creation via the protected route
 const registerLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 5, standardHeaders: true, legacyHeaders: false, keyGenerator: apiKeyGenerator, store: store('register'), passOnStoreError: true });
 // Reports run heavy aggregations; cap at 30 per 5 minutes
@@ -147,6 +154,9 @@ app.use('/api/', limiter);
 app.use('/api/lead-pool', leadPoolLimiter);
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', registerLimiter);
+app.use('/api/auth/verify-password', adminPasswordLimiter);
+app.patch('/api/employees/:id/status', adminPasswordLimiter);
+app.delete('/api/employees/:id', adminPasswordLimiter);
 app.use('/api/reports', reportsLimiter);
 app.use('/api/downloads', downloadsLimiter);
 
