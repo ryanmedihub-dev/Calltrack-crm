@@ -7,7 +7,7 @@ const normalizePhone = require('../lib/normalizePhone');
 const getPusher = require('../lib/pusher');
 const { logAction } = require('../lib/audit');
 const { normalizeExtraDetails } = require('../lib/normalizeExtraDetails');
-const { normalizeMetaRef, normalizeWebRef, findLeads, recordRepeat, foldRace } = require('../lib/leadRefs');
+const { normalizeMetaRef, normalizeWebRef, backfillTime, findLeads, recordRepeat, foldRace } = require('../lib/leadRefs');
 const redis = require('../lib/redis');
 const { emitOwnerLive } = require('../lib/liveEvents');
 const { FEATURES } = require('../config/features');
@@ -642,6 +642,15 @@ router.post('/meta-webhook', async (req, res) => {
     const body = req.body || {};
     const incoming = Array.isArray(body.leads) ? body.leads : [body];
 
+    // Historical re-send. Strictly `true`, on the lead or on the whole batch.
+    const isBackfill = (raw) => raw?.backfill === true || body.backfill === true;
+    const isWebBackfill = (raw) => isBackfill(raw) && raw?.source === 'Website';
+    // Checked before anything is written, so a refused batch can be fixed and sent again whole.
+    for (const [i, raw] of incoming.entries()) {
+      const { error } = isWebBackfill(raw) ? backfillTime(raw.createdTime) : {};
+      if (error) return res.status(400).json({ success: false, error: Array.isArray(body.leads) ? `leads[${i}]: ${error}` : error });
+    }
+
     let inserted = 0, duplicates = 0, reEnquiries = 0, backfilled = 0, backfillInserted = 0, invalid = 0;
     const insertedBySource = {};
 
@@ -656,10 +665,9 @@ router.post('/meta-webhook', async (req, res) => {
       // bySource stats, so one typo in a caller would permanently add a junk facet.
       const source = ALLOWED_SOURCES.includes(raw.source) ? raw.source : 'Meta';
       const now = new Date();
-      // Historical re-send (backfill.php). Strictly `true`, on the lead or on the whole batch.
-      const backfill = raw.backfill === true || body.backfill === true;
+      const backfill = isBackfill(raw), webBackfill = isWebBackfill(raw);
       // A backfilled lead keeps its own time, or it would show up as waiting since today.
-      const at = backfill && metaRef?.createdTime <= now ? metaRef.createdTime : now;
+      const at = webBackfill ? backfillTime(raw.createdTime, now).at : backfill && metaRef?.createdTime <= now ? metaRef.createdTime : now;
 
       const lockKey = redis.key('lead-intake', phone);
       const locked = await redis.lock(lockKey, 5000);
@@ -674,7 +682,7 @@ router.post('/meta-webhook', async (req, res) => {
               email:  raw.email || undefined,
               city:   raw.city || raw.location || undefined,
               source,
-              importedBy: backfill ? 'meta-backfill' : 'meta-webhook',
+              importedBy: webBackfill ? 'website-backfill' : backfill ? 'meta-backfill' : 'meta-webhook',
               // Always unassigned: that's what puts it in the pool.
               assignedTo: null,
               pooledAt:   at,

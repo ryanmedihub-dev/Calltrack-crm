@@ -66,7 +66,7 @@ async function buildLeads(q, { from, to, start, end }, now = new Date()) {
     { $match: match },
     { $project: { // leads are fat (changelog, callLogs): keep only what is shown
       name: 1, phone: 1, city: 1, source: 1, createdAt: 1, status: 1, engagement: 1, engagementScore: 1, attempts: 1, connectedCallCount: 1,
-      firstAttemptAt: 1, lastCallAt: 1, lastCallDuration: 1, assignedTo: 1, enquiryCount: 1, lastEnquiryAt: 1, metaRef: 1, webRef: 1,
+      firstAttemptAt: 1, lastCallAt: 1, lastCallDuration: 1, assignedTo: 1, enquiryCount: 1, lastEnquiryAt: 1, importedBy: 1, metaRef: 1, webRef: 1,
       livePlatform: PLATFORM, minutes: MINUTES_TO_FIRST,
     } },
     ...(q.platform ? [{ $match: { livePlatform: q.platform } }] : []),
@@ -106,7 +106,7 @@ async function buildLeads(q, { from, to, start, end }, now = new Date()) {
         attempts: l.attempts || 0, connectedCallCount: l.connectedCallCount || 0, status: l.status, engagement: l.engagement || null,
         lastCallAt: l.lastCallAt || null, lastCallDuration: l.lastCallDuration || 0,
         agent: a ? { id: String(a._id), name: a.name, team: a.tlName || null, ryanEmployeeCode: a.ryanEmployeeCode || null } : null,
-        enquiryCount: l.enquiryCount || 1, lastEnquiryAt: l.lastEnquiryAt || null,
+        enquiryCount: l.enquiryCount || 1, lastEnquiryAt: l.lastEnquiryAt || null, importedBy: l.importedBy || null,
       };
     }),
   };
@@ -132,20 +132,21 @@ async function buildCampaigns(q, { from, to, start, end }) {
       _id: '$key', name: { $max: '$name' }, // the newest non-empty one
       leads: { $sum: 1 }, attempted: count(ATTEMPTED), connected: count({ $gt: ['$connectedCallCount', 0] }), interestedPlus: count({ $gte: ['$engagementScore', 4] }),
       followUp: status('follow_up'), notInterested: status('not_interested'), bookingDone: status('booking_done'), converted: status('converted'), lost: status('lost'),
-      avg: { $avg: '$minutes' }, ...(withPhones && { phones: { $push: '$phone' } }),
+      avg: { $avg: '$minutes' }, ...(withPhones && { phoneLeads: { $push: { phone: '$phone', leadAt: '$createdAt' } } }),
     } },
     { $sort: { leads: -1, _id: 1 } },
   ]).allowDiskUse(true);
 
   let left = MAX_PHONES, truncated = false;
-  const campaigns = rows.map(({ _id, name, avg, phones, ...n }) => {
+  const campaigns = rows.map(({ _id, name, avg, phoneLeads, ...n }) => {
     const bySource = _id.platform === 'source', row = {
       key: `${_id.platform}:${_id.id}`, platform: bySource ? null : _id.platform, campaignId: bySource ? null : _id.id, campaignName: bySource ? null : name?.name || null,
       ...n, notAttempted: n.leads - n.attempted, avgMinutesToFirstAttempt: round1(avg),
     };
     if (withPhones) {
-      row.phones = phones.slice(0, left);
-      truncated ||= row.phones.length < phones.length;
+      row.phoneLeads = phoneLeads.slice(0, left); // one per lead, so a phone with two leads is here twice
+      row.phones = row.phoneLeads.map((p) => p.phone);
+      truncated ||= row.phones.length < phoneLeads.length;
       left -= row.phones.length;
     }
     return row;

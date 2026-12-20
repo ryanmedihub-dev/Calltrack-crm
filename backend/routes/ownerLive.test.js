@@ -118,6 +118,47 @@ test('only a strict true is a backfill', async () => {
   }
 });
 
+const web = { crmLeadId: 'abc', gclid: 'g', utmCampaign: '9' };
+const past = '2026-12-02T05:00:00.000Z';
+const webBackfill = (x, lead) => intake({ source: 'Website', backfill: true, createdTime: past, web, ...x }, lead);
+
+test('website backfill of a new phone keeps the original time and stays unassigned', async () => {
+  const d = await webBackfill();
+  assert.deepStrictEqual([d.inserted, d.reEnquiries, created.importedBy, created.source, created.assignedTo, created.enquiryCount], [1, 0, 'website-backfill', 'Website', null, 1]);
+  assert.deepStrictEqual([created.createdAt, created.pooledAt, created.lastEnquiryAt].map((t) => t.toISOString()), [past, past, past]);
+});
+
+test('website backfill of a known phone only fills what is missing in webRef', async () => {
+  const d = await webBackfill({}, { enquiryCount: 1 });
+  assert.deepStrictEqual([d.backfilled, d.inserted, d.reEnquiries, d.duplicates], [1, 0, 0, 0]);
+  assert.deepStrictEqual(updates.map((u) => Object.keys(u.update)), [['$set']]); // no $inc, $push or $max
+  assert.deepStrictEqual(sets(), { 'webRef.crmLeadId': 'abc', 'webRef.gclid': 'g', 'webRef.utmCampaign': '9', 'webRef.platform': 'Google', 'webRef.campaignId': '9' });
+
+  await webBackfill({}, { webRef: { crmLeadId: 'abc', platform: 'Other', utmCampaign: 'kept' } });
+  assert.deepStrictEqual(sets(), { 'webRef.gclid': 'g', 'webRef.platform': 'Google', 'webRef.campaignId': '9' });
+  for (const lead of [{ webRef: normalizeWebRef(web) }, { webRef: { crmLeadId: 'other' } }, { metaRef: { leadgenId: '1', adId: '3' } }]) {
+    const r = await webBackfill({}, lead); // sent twice, another enquiry, an ad lead whose campaign is still to come
+    assert.deepStrictEqual([r.backfilled, r.reEnquiries, updates], [1, 0, []]);
+  }
+});
+
+test('website backfill without a usable original time is refused, and nothing of the batch is stored', async () => {
+  const post = async (body) => {
+    created = undefined;
+    const res = await fetch(url('/pool/meta-webhook'), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Webhook-Token': 'hook' }, body: JSON.stringify(body) });
+    return [res.status, (await res.json()).error, created];
+  };
+  const lead = { phone: '9876543210', source: 'Website', web };
+  for (const [createdTime, reason] of [[undefined, /required/], [null, /required/], ['junk', /ISO/], [1, /ISO/], ['2026-12-01', /ISO/], ['2026-12-01T10:00:00', /ISO/], ['2026-13-01T10:00:00Z', /ISO/], [new Date(Date.now() + 864e5).toISOString(), /future/]]) {
+    const [status, error, stored] = await post({ ...lead, backfill: true, createdTime });
+    assert.deepStrictEqual([status, stored], [400, undefined]);
+    assert.match(error, reason);
+  }
+  const [status, error, stored] = await post({ backfill: true, leads: [{ ...lead, createdTime: past }, lead] });
+  assert.deepStrictEqual([status, stored], [400, undefined]);
+  assert.match(error, /^leads\[1\]: createdTime is required/);
+});
+
 test('several leads on one phone: owner, then most called, then oldest', async () => {
   const pick = async (...leads) => {
     await intake({ meta: meta('2', '66') }, leads.map((l) => ({ enquiryCount: 1, ...l })));
@@ -146,7 +187,6 @@ test('website leads: campaign from a numeric utm_campaign, platform from gclid o
   assert.deepStrictEqual(normalizeWebRef({ utmCampaign: '23333246097', gclid: 'g', junk: 'x' }), { utmCampaign: '23333246097', gclid: 'g', platform: 'Google', campaignId: '23333246097' });
   assert.deepStrictEqual([normalizeWebRef({ utmSource: 'IG', utmCampaign: 'diwali' }), normalizeWebRef({}), normalizeWebRef({ utmSource: { $ne: 1 } })], [{ utmSource: 'IG', utmCampaign: 'diwali', platform: 'Meta' }, undefined, undefined]);
   assert.strictEqual(normalizeMetaRef(undefined), undefined);
-  const web = { crmLeadId: 'abc', gclid: 'g', utmCampaign: '9' };
   await intake({ source: 'Website', web });
   assert.deepStrictEqual([created.source, created.webRef.campaignId], ['Website', '9']);
   assert.strictEqual((await intake({ source: 'Website', web }, { webRef: { crmLeadId: 'abc' } })).reEnquiries, 0);

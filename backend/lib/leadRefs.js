@@ -43,6 +43,25 @@ function normalizeWebRef(web) {
 
 const CAMPAIGN_FIELDS = ['campaignId', 'campaignName', 'adsetId', 'adsetName', 'adName', 'platform', 'isOrganic'];
 const empty = (v) => v === undefined || v === null || v === '';
+// ISO 8601 with a timezone: without one, the server's own timezone would decide the day.
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/;
+
+/** The original time of a website backfill lead. @returns {{ at?: Date, error?: string }} */
+function backfillTime(value, now = new Date()) {
+  if (empty(value)) return { error: 'createdTime is required for a website backfill' };
+  const at = typeof value === 'string' && ISO_TIME.test(value) ? new Date(value) : new Date(NaN);
+  if (Number.isNaN(at.getTime())) return { error: 'createdTime must be an ISO date and time with a timezone, e.g. 2026-12-01T10:30:00.000Z' };
+  return at > now ? { error: 'createdTime is in the future' } : { at };
+}
+
+// What a website backfill adds to a lead: only empty webRef fields, and nothing from a different
+// enquiry than the one on record. An ad lead still waiting for its campaign is left alone (see adoptable).
+function missingWeb(lead, webRef) {
+  const own = lead.webRef || {}, ad = lead.metaRef || {};
+  if (!webRef || (ad.adId && !ad.campaignId) || (own.crmLeadId && own.crmLeadId !== webRef.crmLeadId)) return {};
+  const missing = (k) => empty(own[k]) || (k === 'platform' && own[k] === 'Other'); // 'Other' = not known
+  return Object.fromEntries(Object.keys(webRef).filter((k) => missing(k) && webRef[k] !== own[k]).map((k) => [`webRef.${k}`, webRef[k]]));
+}
 const setMeta = (ref, keys) => Object.fromEntries(keys.filter((k) => !empty(ref[k])).map((k) => [`metaRef.${k}`, ref[k]]));
 
 // Which attribution a repeat enquiry may write. First ad touch wins, so: nothing once the lead has
@@ -82,6 +101,7 @@ function planEnquiry(lead, { source, metaRef, webRef, extraDetails = [], now = n
   const leadgenId = metaRef?.leadgenId, crmLeadId = webRef?.crmLeadId, own = lead.metaRef || {};
   if (fillOnly) {
     if (metaRef && (!own.leadgenId || own.leadgenId === leadgenId)) set(setMeta(metaRef, Object.keys(metaRef).filter((k) => empty(own[k]))));
+    set(missingWeb(lead, webRef));
     return { repeat: false, ops };
   }
   if (leadgenId && leadgenId === own.leadgenId) { // the same Meta lead again: a re-delivery
@@ -143,7 +163,7 @@ async function recordRepeat(leads, enquiry) {
 }
 
 // ── Folding a duplicate lead into the canonical one ────────────────────────────
-const INTAKE = ['meta-webhook', 'meta-backfill'];
+const BACKFILLS = ['meta-backfill', 'website-backfill'], INTAKE = ['meta-webhook', ...BACKFILLS];
 // Nobody has worked on this lead. The same rule twice: as a reason to report, and as the filter that
 // guards the delete, in case someone called the lead since it was read.
 const touchedBy = (l) => (l.attempts > 0 ? 'attempts' : l.callLogs?.length ? 'callLogs' : l.assignedTo ? 'assigned'
@@ -155,7 +175,7 @@ const UNTOUCHED = {
 
 const enquiryOf = (dup) => ({
   source: dup.source, metaRef: dup.metaRef, webRef: dup.webRef, extraDetails: dup.extraDetails,
-  now: dup.createdAt, fillOnly: dup.importedBy === 'meta-backfill', mergedFrom: dup._id,
+  now: dup.createdAt, fillOnly: BACKFILLS.includes(dup.importedBy), mergedFrom: dup._id,
 });
 
 /** Moves what `dup` knows onto lead `keepId`, then deletes `dup`. Safe to repeat or run twice at once. */
@@ -188,4 +208,4 @@ async function foldRace(phone, newId) {
   return mine;
 }
 
-module.exports = { normalizeMetaRef, normalizeWebRef, findLeads, pickCanonical, recordRepeat, foldRace, foldLead, planEnquiry, applyPlan, enquiryOf, touchedBy, FOLD_FIELDS };
+module.exports = { normalizeMetaRef, normalizeWebRef, backfillTime, findLeads, pickCanonical, recordRepeat, foldRace, foldLead, planEnquiry, applyPlan, enquiryOf, touchedBy, FOLD_FIELDS };
