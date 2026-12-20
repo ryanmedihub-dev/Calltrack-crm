@@ -173,4 +173,4 @@ async function settleEngagementAndStatus(leadId, band, at) {
   );
 }
 
-module.exports = { applyCallToLead, countsAsAttempt, AUTO_STATUSES };
+module.exports = { applyCallToLead, settleEngagementAndStatus, countsAsAttempt, AUTO_STATUSES };

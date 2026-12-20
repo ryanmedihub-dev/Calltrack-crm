@@ -153,14 +153,16 @@ const UNTOUCHED = {
   $nor: [{ changelog: { $elemMatch: { action: { $ne: 'created' } } } }], status: { $in: ['new', null] },
 };
 
+const enquiryOf = (dup) => ({
+  source: dup.source, metaRef: dup.metaRef, webRef: dup.webRef, extraDetails: dup.extraDetails,
+  now: dup.createdAt, fillOnly: dup.importedBy === 'meta-backfill', mergedFrom: dup._id,
+});
+
 /** Moves what `dup` knows onto lead `keepId`, then deletes `dup`. Safe to repeat or run twice at once. */
 async function foldLead(keepId, dup, { dryRun = false } = {}) {
   const keep = await Lead.findOne({ _id: keepId }).select(LEAD_FIELDS).lean(); // fresh: an earlier fold may have changed it
   if (!keep) return { deleted: false, repeat: false, updated: false };
-  const plan = planEnquiry(keep, {
-    source: dup.source, metaRef: dup.metaRef, webRef: dup.webRef, extraDetails: dup.extraDetails,
-    now: dup.createdAt, fillOnly: dup.importedBy === 'meta-backfill', mergedFrom: dup._id,
-  });
+  const plan = planEnquiry(keep, enquiryOf(dup));
   if (dryRun) return { deleted: true, repeat: plan.repeat, updated: plan.ops.length > 0 };
   const done = await applyPlan(plan);
   if (!(await Lead.exists({ _id: keepId }))) return { ...done, deleted: false }; // never delete the last copy
@@ -186,4 +188,4 @@ async function foldRace(phone, newId) {
   return mine;
 }
 
-module.exports = { normalizeMetaRef, normalizeWebRef, findLeads, pickCanonical, recordRepeat, foldRace, foldLead, touchedBy, FOLD_FIELDS };
+module.exports = { normalizeMetaRef, normalizeWebRef, findLeads, pickCanonical, recordRepeat, foldRace, foldLead, planEnquiry, applyPlan, enquiryOf, touchedBy, FOLD_FIELDS };
