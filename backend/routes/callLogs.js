@@ -7,6 +7,7 @@ const Lead = require('../models/Lead');
 const User = require('../models/User');
 const { protect, isManager, scoped, canAccessEmployee, scopeKey } = require('../middleware/auth');
 const getPusher = require('../lib/pusher');
+const { emitOwnerLive } = require('../lib/liveEvents');
 const normalizePhone = require('../lib/normalizePhone');
 const { createPendingDownloadJob, completeDownloadJob, failDownloadJob, MAX_CONTENT_BYTES } = require('../lib/downloadJobs');
 const { resolveEmployeeIdsForTL } = require('../lib/tlFilter');
@@ -592,6 +593,7 @@ router.post('/sync', protect, async (req, res) => {
         await pusher.triggerBatch(events.slice(i, i + 10));
       }
     }
+    if (inserted.length) emitOwnerLive('calls_synced', { count: inserted.length });
 
     return res.status(201).json({
       success: true,

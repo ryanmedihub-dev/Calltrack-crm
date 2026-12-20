@@ -79,6 +79,7 @@ async function linkNewCall({ log, lead, user, followUpDate }) {
     $addToSet: { callLogs: log._id },
   };
   if (Object.keys(inc).length) baseUpdate.$inc = inc; // an empty $inc is a Mongo error
+  if (isAttempt) baseUpdate.$min = { firstAttemptAt: log.timestamp }; // earliest, even if calls sync out of order
 
   let assigned = false;
   if (isAttempt) {

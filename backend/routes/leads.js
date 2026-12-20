@@ -12,6 +12,7 @@ const { createPendingDownloadJob, completeDownloadJob, failDownloadJob, MAX_CONT
 const { resolveEmployeeIdsForTL } = require('../lib/tlFilter');
 const fmtDuration = require('../lib/formatDuration');
 const { createLeadFromCall } = require('../lib/leadFromCall');
+const { countsAsAttempt } = require('../lib/applyCallToLead');
 const { normalizeExtraDetails } = require('../lib/normalizeExtraDetails');
 const { ALL_LEAD_STATUSES } = require('../lib/engagement');
 const getPusher = require('../lib/pusher');
@@ -597,6 +598,7 @@ router.post('/from-call', protect, async (req, res) => {
       // The counters are NOT idempotent, so they get the stricter guard — see shouldCountCall.
       if (shouldCountCall) {
         update.$inc = { attempts: 1, ...(call.duration > 0 ? { connectedCallCount: 1 } : {}) };
+        if (countsAsAttempt(call)) update.$min = { firstAttemptAt: call.timestamp };
       }
 
       const updated = await Lead.findByIdAndUpdate(existing._id, update, { new: true });
@@ -880,6 +882,7 @@ router.patch('/:id/link-call', protect, requireFullAccess, async (req, res) => {
     await CallLog.findByIdAndUpdate(callId, { leadId: req.params.id });
     await Lead.findByIdAndUpdate(req.params.id, {
       ...(alreadyCounted ? {} : { $inc: { attempts: 1, ...(call.duration > 0 ? { connectedCallCount: 1 } : {}) } }),
+      ...(countsAsAttempt(call) && { $min: { firstAttemptAt: call.timestamp } }),
       $set: {
         lastCallAt:            call.timestamp,
         lastCallType:          call.callType,

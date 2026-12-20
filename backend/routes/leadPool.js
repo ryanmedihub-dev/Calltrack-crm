@@ -7,6 +7,8 @@ const normalizePhone = require('../lib/normalizePhone');
 const getPusher = require('../lib/pusher');
 const { logAction } = require('../lib/audit');
 const { normalizeExtraDetails } = require('../lib/normalizeExtraDetails');
+const { normalizeMetaRef, normalizeWebRef, recordRepeat } = require('../lib/leadRefs');
+const { emitOwnerLive } = require('../lib/liveEvents');
 const { FEATURES } = require('../config/features');
 
 // Feature gate. Registered before every handler in this file so one check closes the whole
@@ -65,19 +67,6 @@ function broadcast(event, payload) {
 // quantifier (or, with a pathological pattern, stall the query).
 function escapeRegex(s) {
   return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function normalizeMetaRef(meta) {
-  if (!meta || typeof meta !== 'object') return undefined;
-  const created = meta.createdTime || meta.created_time;
-  const parsed = created ? new Date(created) : null;
-  return {
-    leadgenId:   meta.leadgenId   || meta.leadgen_id   || undefined,
-    formId:      meta.formId      || meta.form_id      || undefined,
-    pageId:      meta.pageId      || meta.page_id      || undefined,
-    adId:        meta.adId        || meta.ad_id        || undefined,
-    createdTime: parsed && !Number.isNaN(parsed.getTime()) ? parsed : undefined,
-  };
 }
 
 // GET /api/lead-pool — the pool itself.
@@ -652,7 +641,8 @@ router.post('/meta-webhook', async (req, res) => {
     const body = req.body || {};
     const incoming = Array.isArray(body.leads) ? body.leads : [body];
 
-    let inserted = 0, duplicates = 0, invalid = 0;
+    let inserted = 0, duplicates = 0, reEnquiries = 0, invalid = 0;
+    const insertedBySource = {};
 
     for (const raw of incoming) {
       const phone = normalizePhone(raw.phone || raw.phone_number || raw.mobile || '');
@@ -660,6 +650,11 @@ router.post('/meta-webhook', async (req, res) => {
 
       const extraDetails = normalizeExtraDetails(raw.extraDetails || raw.extra_details);
       const metaRef = normalizeMetaRef(raw.meta);
+      const webRef = normalizeWebRef(raw.web);
+      // Whitelisted rather than passed through: source drives the pool's filter dropdown and its
+      // bySource stats, so one typo in a caller would permanently add a junk facet.
+      const source = ALLOWED_SOURCES.includes(raw.source) ? raw.source : 'Meta';
+      const now = new Date();
 
       try {
         await Lead.create({
@@ -667,33 +662,28 @@ router.post('/meta-webhook', async (req, res) => {
           phone,
           email:  raw.email || undefined,
           city:   raw.city || raw.location || undefined,
-          // Source comes from the caller now that more than one relay posts here (Meta webhook,
-          // the CXWizard sheet script, and future intakes). Whitelisted rather than passed
-          // through: source drives the pool's filter dropdown and its bySource stats, so one
-          // typo in a caller would permanently add a junk facet that nobody can remove from the UI.
-          source: ALLOWED_SOURCES.includes(raw.source) ? raw.source : 'Meta',
+          source,
           importedBy: 'meta-webhook',
           // Always unassigned: that's what puts it in the pool.
           assignedTo: null,
-          pooledAt:   new Date(),
+          pooledAt:   now,
           extraDetails,
+          enquiryCount: 1,
+          lastEnquiryAt: now,
           ...(metaRef ? { metaRef } : {}),
+          ...(webRef ? { webRef } : {}),
         });
         inserted++;
+        insertedBySource[source] = (insertedBySource[source] || 0) + 1;
       } catch (err) {
         if (err.code === 11000) {
-          duplicates++;
-          // Enrich only — never re-pool or re-assign. A returning enquiry's fresh answers are
-          // useful context for whoever already owns the lead, and losing them helps nobody;
-          // but touching assignedTo/pooledAt/status would take an actively-worked lead away
-          // from its owner mid-conversation. The $or guard means we only fill a genuine gap,
-          // so a re-delivered webhook can't overwrite answers already on the record.
-          if (extraDetails.length) {
-            await Lead.updateOne(
-              { phone, $or: [{ extraDetails: { $size: 0 } }, { extraDetails: { $exists: false } }] },
-              { $set: { extraDetails, ...(metaRef ? { metaRef } : {}) } }
-            ).catch(() => {});
-          }
+          // Enrich only — never re-pool or re-assign: touching assignedTo/pooledAt/status would
+          // take an actively-worked lead away from its owner mid-conversation.
+          const repeat = await recordRepeat({ phone, source, metaRef, webRef, extraDetails, now }).catch((e) => {
+            console.error('[meta-webhook] repeat enquiry not recorded:', e.name, e.code || '');
+            return false;
+          });
+          if (repeat) reEnquiries++; else duplicates++;
         } else {
           invalid++;
         }
@@ -701,10 +691,12 @@ router.post('/meta-webhook', async (req, res) => {
     }
 
     if (inserted) broadcast('lead_added', { count: inserted, source: 'Meta' });
+    for (const [source, count] of Object.entries(insertedBySource)) emitOwnerLive('lead_created', { count, source });
+    if (reEnquiries) emitOwnerLive('lead_re_enquiry', { count: reEnquiries });
 
     return res.json({
       success: true,
-      data: { inserted, duplicates, invalid, total: incoming.length },
+      data: { inserted, duplicates, reEnquiries, invalid, total: incoming.length },
       message: `${inserted} lead(s) added to the pool`,
     });
   } catch (err) {

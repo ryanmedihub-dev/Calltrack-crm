@@ -66,10 +66,46 @@ const leadSchema = new mongoose.Schema({
     pageId:      { type: String },
     adId:        { type: String },
     createdTime: { type: Date },
+    campaignId:   { type: String },
+    campaignName: { type: String },
+    adsetId:      { type: String },
+    adsetName:    { type: String },
+    adName:       { type: String },
+    platform:     { type: String }, // Meta's own 'fb' / 'ig'
+    isOrganic:    { type: Boolean },
   },
+
+  // Provenance for a website lead (forwarded by ryan-crm). campaignId is Google's {campaignid}.
+  webRef: {
+    platform:    { type: String }, // 'Google' | 'Meta' | 'Other'
+    campaignId:  { type: String },
+    utmSource:   { type: String },
+    utmMedium:   { type: String },
+    utmCampaign: { type: String },
+    utmContent:  { type: String },
+    utmTerm:     { type: String },
+    gclid:       { type: String },
+    landingPage: { type: String },
+    referrer:    { type: String },
+    crmLeadId:   { type: String }, // ryan-crm Leads._id
+  },
+
+  // Repeat enquiries on the same phone. Attribution stays with the first ad touch; later ones
+  // are only logged here (last 20).
+  enquiryCount:  { type: Number, default: 1 },
+  lastEnquiryAt: { type: Date, default: null },
+  enquiries: [{
+    _id: false,
+    at: Date, source: String, platform: String, campaignId: String, campaignName: String,
+    leadgenId: String, formId: String, crmLeadId: String,
+  }],
   callLogs: [{ type: mongoose.Schema.Types.ObjectId, ref: 'CallLog' }],
   changelog: [changelogSchema],
   attempts:             { type: Number, default: 0 },
+  // When the lead was first attempted (countsAsAttempt in lib/applyCallToLead.js). Deliberately
+  // NO default: it is written with $min, and Mongo sorts null before every date, so a stored
+  // null would never be replaced. `{ firstAttemptAt: null }` still matches a missing field.
+  firstAttemptAt:       { type: Date },
   lastCallAt:           { type: Date },
   lastCallType:         { type: String },
   lastCallDuration:     { type: Number, default: 0 },
@@ -142,5 +178,10 @@ leadSchema.index({ status: 1, followUpDate: 1 });
 leadSchema.index({ status: 1, lastCallAt: 1 });
 leadSchema.index({ engagementScore: -1, createdAt: -1 });
 leadSchema.index({ engagement: 1, createdAt: -1 });
+// Campaign attribution. Partial: leads without a campaign stay out of both.
+leadSchema.index({ 'metaRef.campaignId': 1, createdAt: -1 }, { partialFilterExpression: { 'metaRef.campaignId': { $type: 'string' } } });
+leadSchema.index({ 'webRef.campaignId': 1, createdAt: -1 }, { partialFilterExpression: { 'webRef.campaignId': { $type: 'string' } } });
+// "Not attempted yet" in the owner live feed.
+leadSchema.index({ firstAttemptAt: 1, createdAt: -1 });
 
 module.exports = mongoose.model('Lead', leadSchema);

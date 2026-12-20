@@ -26,6 +26,7 @@ async function createLeadFromCall({
     // Every call that reaches here represents an actual attempted call — count it,
     // even though there's no prior Lead to increment.
     attempts: 1,
+    firstAttemptAt: call ? call.timestamp : new Date(),
     connectedCallCount: call && call.duration > 0 ? 1 : 0,
     lastCallAt: call ? call.timestamp : new Date(),
     lastCallType: call ? call.callType : undefined,
