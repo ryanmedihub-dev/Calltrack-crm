@@ -1,0 +1,105 @@
+// Run: node --test routes/ownerLive.test.js   (models stubbed, no DB needed)
+const test = require('node:test');
+const assert = require('node:assert');
+const jwt = require('jsonwebtoken');
+const express = require('express');
+const User = require('../models/User');
+const Lead = require('../models/Lead');
+const { normalizeWebRef, normalizeMetaRef } = require('../lib/leadRefs');
+const { istDayBounds, parseRange } = require('../lib/istDay');
+
+process.env.JWT_SECRET = 'test';
+process.env.META_WEBHOOK_TOKEN = 'hook';
+const TL = '64b000000000000000000002';
+User.findById = async (id) => new User({ _id: id, name: 'Lead', email: 'tl@x.com', role: 'tl', password: 'x' });
+User.distinct = async () => [];
+
+let existing, created, updates;
+Lead.create = async (doc) => {
+  if (existing) throw Object.assign(new Error('dup'), { code: 11000 });
+  created = doc;
+};
+Lead.findOne = () => ({ select: () => ({ lean: async () => existing }) });
+Lead.updateOne = async (filter, update) => { updates.push({ filter, update }); return { modifiedCount: 1 }; };
+
+const app = express().use(express.json()).use('/pool', require('./leadPool')).use('/live', require('./ownerLive'));
+let server;
+test.before(() => new Promise((r) => { server = app.listen(0, r); }));
+test.after(() => { server.close(); });
+const url = (p) => `http://127.0.0.1:${server.address().port}${p}`;
+
+const intake = async (body, lead = null) => {
+  existing = lead && { _id: 'L', createdAt: new Date('2026-12-10T00:00:00Z'), ...lead }; created = undefined; updates = [];
+  const res = await fetch(url('/pool/meta-webhook'), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Webhook-Token': 'hook' }, body: JSON.stringify({ phone: '9876543210', source: 'Meta', ...body }) });
+  // Whatever the enquiry, the owner, the pool and the status are never touched.
+  assert.ok(!/assignedTo|pooledAt|"status"/.test(JSON.stringify(updates)));
+  return (await res.json()).data;
+};
+const meta = (leadgen_id, campaign_id, x = {}) => ({ leadgen_id, ad_id: '7', created_time: '2026-12-15T05:00:00+0000', ...(campaign_id && { campaign_id, campaign_name: `C${campaign_id}` }), ...x });
+const sets = () => Object.assign({}, ...updates.map((u) => u.update.$set));
+
+test('a new lead stores the campaign', async () => {
+  const d = await intake({ meta: meta('1', '55', { adset_id: 'x9', is_organic: 'false', platform: 'ig' }) });
+  assert.deepStrictEqual([d.inserted, d.reEnquiries], [1, 0]);
+  const { campaignId, campaignName, adsetId, isOrganic, platform } = created.metaRef;
+  assert.deepStrictEqual([campaignId, campaignName, adsetId, isOrganic, platform], ['55', 'C55', undefined, false, 'ig']);
+  assert.deepStrictEqual([created.assignedTo, created.enquiryCount], [null, 1]);
+});
+
+test('the same Meta lead again fills only the missing campaign fields', async () => {
+  const d = await intake({ meta: meta('1', '55') }, { metaRef: { leadgenId: '1', adId: '7', campaignName: 'Kept' } });
+  assert.deepStrictEqual([d.duplicates, d.reEnquiries], [1, 0]);
+  assert.deepStrictEqual(sets(), { 'metaRef.campaignId': '55' });
+});
+
+test('a different Meta lead is a repeat enquiry and leaves the first campaign alone', async () => {
+  const d = await intake({ meta: meta('2', '66') }, { enquiryCount: 1, metaRef: { leadgenId: '1', campaignId: '55' } });
+  assert.deepStrictEqual([d.duplicates, d.reEnquiries], [0, 1]);
+  const { $push, $inc, $max } = updates[0].update, e = $push.enquiries;
+  assert.deepStrictEqual([e.$slice, e.$each[0].leadgenId, e.$each[0].campaignId, $push.changelog.action], [-20, '2', '66', 're_enquiry']);
+  assert.deepStrictEqual([$inc.enquiryCount, $max.lastEnquiryAt.toISOString()], [1, '2026-12-15T05:00:00.000Z']);
+  assert.deepStrictEqual(sets(), {});
+  assert.deepStrictEqual(updates[0].filter.$and, [{ 'enquiries.leadgenId': { $ne: '2' } }]);
+});
+
+test('a repeat enquiry gives its campaign only to a lead that never had an ad', async () => {
+  await intake({ meta: meta('2', '66') }, {});
+  assert.deepStrictEqual([sets()['metaRef.campaignId'], updates[0].update.$inc.enquiryCount], ['66', 2]);
+  // Came from an ad whose campaign is still to be backfilled: that one must win.
+  await intake({ meta: meta('2', '66') }, { metaRef: { leadgenId: '1', adId: '3' } });
+  assert.deepStrictEqual(sets(), {});
+});
+
+test('a Meta form older than an uploaded lead is its origin, not a repeat', async () => {
+  const d = await intake({ meta: meta('1', '55', { created_time: '2026-12-09T05:00:00+0000' }) }, {});
+  assert.deepStrictEqual([d.duplicates, d.reEnquiries, sets()['metaRef.leadgenId'], sets()['metaRef.campaignId']], [1, 0, '1', '55']);
+});
+
+test('website leads: campaign from a numeric utm_campaign, platform from gclid or utm_source', async () => {
+  assert.deepStrictEqual(normalizeWebRef({ utmCampaign: '23333246097', gclid: 'g', junk: 'x' }), { utmCampaign: '23333246097', gclid: 'g', platform: 'Google', campaignId: '23333246097' });
+  assert.deepStrictEqual([normalizeWebRef({ utmSource: 'IG', utmCampaign: 'diwali' }), normalizeWebRef({}), normalizeWebRef({ utmSource: { $ne: 1 } })], [{ utmSource: 'IG', utmCampaign: 'diwali', platform: 'Meta' }, undefined, undefined]);
+  assert.strictEqual(normalizeMetaRef(undefined), undefined);
+  const web = { crmLeadId: 'abc', gclid: 'g', utmCampaign: '9' };
+  await intake({ source: 'Website', web });
+  assert.deepStrictEqual([created.source, created.webRef.campaignId], ['Website', '9']);
+  assert.strictEqual((await intake({ source: 'Website', web }, { webRef: { crmLeadId: 'abc' } })).reEnquiries, 0);
+});
+
+test('IST days and the 92-day limit', () => {
+  const iso = (d) => d.toISOString();
+  const { start, end } = istDayBounds('2026-12-20');
+  assert.deepStrictEqual([iso(start), iso(end)], ['2026-12-19T18:30:00.000Z', '2026-12-20T18:30:00.000Z']);
+  assert.strictEqual(parseRange({}, new Date('2026-12-19T18:29:59Z')).from, '2026-12-19');
+  assert.strictEqual(parseRange({}, new Date('2026-12-19T18:30:00Z')).from, '2026-12-20');
+  assert.strictEqual(parseRange({ from: '2026-10-01', to: '2026-12-31' }).days, 92);
+  for (const bad of [{ from: '2026-09-30', to: '2026-12-31' }, { from: '2026-12-02', to: '2026-12-01' }, { from: '2026-02-30', to: '2026-03-01' }, { to: 'x' }]) {
+    assert.throws(() => parseRange(bad), (e) => e.status === 400);
+  }
+});
+
+test('owner-live is for full-access accounts only', async () => {
+  for (const p of ['leads', 'campaigns', 'calls']) {
+    assert.strictEqual((await fetch(url(`/live/${p}`))).status, 401);
+    assert.strictEqual((await fetch(url(`/live/${p}`), { headers: { Authorization: `Bearer ${jwt.sign({ id: TL }, 'test')}` } })).status, 403);
+  }
+});

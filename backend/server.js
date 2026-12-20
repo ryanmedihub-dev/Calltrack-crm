@@ -24,6 +24,7 @@ const scriptRoutes    = require('./routes/scripts');
 const employeeRoutes  = require('./routes/employees');
 const userRoutes      = require('./routes/users');
 const downloadRoutes  = require('./routes/downloads');
+const ownerLiveRoutes = require('./routes/ownerLive');
 const { FEATURES }    = require('./config/features');
 
 const app = express();
@@ -80,6 +81,7 @@ function apiKeyGenerator(req) {
 // lead arrives from the same relay IP, so it must never share a bucket with the rest of that
 // IP's traffic — see leadPoolLimiter below. req.path is router-relative once mounted under
 // '/api/lead-pool', but full-path for the global '/api/' mount, so both are checked.
+const isOwnerLive = (req) => req.originalUrl.startsWith('/api/owner-live'); // has its own limiter below
 const skipWebhook = (req) => req.path === '/meta-webhook' || req.originalUrl.startsWith('/api/lead-pool/meta-webhook');
 
 // PM2 runs this API in cluster mode, so express-rate-limit's default in-memory store gives each
@@ -116,7 +118,7 @@ function store(prefix) {
 const limiter        = rateLimit({
   windowMs: 15 * 60 * 1000, max: 500, standardHeaders: true, legacyHeaders: false,
   keyGenerator: apiKeyGenerator,
-  skip: skipWebhook,
+  skip: (req) => skipWebhook(req) || isOwnerLive(req),
   store: store('api'), passOnStoreError: true,
   message: { success: false, error: 'Too many requests. Please wait a moment and try again.' },
 });
@@ -149,9 +151,16 @@ const leadPoolLimiter = rateLimit({
   skip: skipWebhook,
   store: store('leadpool'), passOnStoreError: true,
 });
+// Polled by ryan-crm's server every ~30s per open owner page, all as one service account.
+const ownerLiveLimiter = rateLimit({
+  windowMs: 60 * 1000, max: 120, standardHeaders: true, legacyHeaders: false,
+  keyGenerator: apiKeyGenerator,
+  store: store('ownerlive'), passOnStoreError: true,
+});
 
 app.use('/api/', limiter);
 app.use('/api/lead-pool', leadPoolLimiter);
+app.use('/api/owner-live', ownerLiveLimiter);
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', registerLimiter);
 app.use('/api/auth/verify-password', adminPasswordLimiter);
@@ -209,6 +218,7 @@ app.use('/api/scripts',    scriptRoutes);
 app.use('/api/employees',  employeeRoutes);
 app.use('/api/users',      userRoutes);
 app.use('/api/downloads',  downloadRoutes);
+app.use('/api/owner-live', ownerLiveRoutes);
 
 app.get('/api/health', (_req, res) => res.json({
   success: true,

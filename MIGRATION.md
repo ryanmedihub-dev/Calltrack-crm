@@ -247,6 +247,33 @@ flipping either flag back on restores the old sweep/route behavior with no data 
 
 ---
 
+## 9. Campaign attribution, speed-to-lead, owner live API
+
+Additive schema changes, no new env vars. Build the indexes first (check the Atlas storage quota
+before: the third one covers every lead):
+
+```js
+db.leads.createIndex({ "metaRef.campaignId": 1, createdAt: -1 }, { background: true, partialFilterExpression: { "metaRef.campaignId": { $type: "string" } } })
+db.leads.createIndex({ "webRef.campaignId": 1, createdAt: -1 },  { background: true, partialFilterExpression: { "webRef.campaignId": { $type: "string" } } })
+db.leads.createIndex({ firstAttemptAt: 1, createdAt: -1 },       { background: true })
+```
+
+Deploy, then fill `firstAttemptAt` from the calls already linked (from `backend/`, dry run first):
+
+```
+node scripts/backfillFirstAttempt.js --dry-run
+node scripts/backfillFirstAttempt.js
+```
+
+Run it **after** the deploy. Until then speed-to-lead is missing for older leads, but they are not
+shown as waiting: `attempts > 0` counts as called too. Safe to re-run.
+
+Never store `firstAttemptAt: null`: it is written with `$min`, and null sorts before every date.
+
+**Rollback:** revert the code. The new fields and indexes are unread and harmless.
+
+---
+
 ## Credential rotation — do this regardless
 
 `backend/seed.js` contained a hardcoded MongoDB Atlas connection string, with username and
