@@ -16,10 +16,10 @@ User.distinct = async () => [];
 
 let existing, created, updates;
 Lead.create = async (doc) => {
-  if (existing) throw Object.assign(new Error('dup'), { code: 11000 });
   created = doc;
+  return { _id: 'N' };
 };
-Lead.findOne = () => ({ select: () => ({ lean: async () => existing }) });
+Lead.find = () => ({ select: () => ({ lean: async () => [existing || []].flat() }) }); // no unique index: only this finds a duplicate
 Lead.updateOne = async (filter, update) => { updates.push({ filter, update }); return { modifiedCount: 1 }; };
 
 const app = express().use(express.json()).use('/pool', require('./leadPool')).use('/live', require('./ownerLive'));
@@ -29,10 +29,11 @@ test.after(() => { server.close(); });
 const url = (p) => `http://127.0.0.1:${server.address().port}${p}`;
 
 const intake = async (body, lead = null) => {
-  existing = lead && { _id: 'L', createdAt: new Date('2026-12-10T00:00:00Z'), ...lead }; created = undefined; updates = [];
+  existing = lead && [lead].flat().map((l, i) => ({ _id: `L${i || ''}`, createdAt: new Date('2026-12-10T00:00:00Z'), ...l })); created = undefined; updates = [];
   const res = await fetch(url('/pool/meta-webhook'), { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Webhook-Token': 'hook' }, body: JSON.stringify({ phone: '9876543210', source: 'Meta', ...body }) });
   // Whatever the enquiry, the owner, the pool and the status are never touched.
   assert.ok(!/assignedTo|pooledAt|"status"/.test(JSON.stringify(updates)));
+  assert.strictEqual(!!created, !lead); // a known phone never gets a second lead
   return (await res.json()).data;
 };
 const meta = (leadgen_id, campaign_id, x = {}) => ({ leadgen_id, ad_id: '7', created_time: '2026-12-15T05:00:00+0000', ...(campaign_id && { campaign_id, campaign_name: `C${campaign_id}` }), ...x });
@@ -115,6 +116,30 @@ test('only a strict true is a backfill', async () => {
     await intake({ backfill, meta: meta('1', '55', { created_time: '2026-01-01T00:00:00Z' }) });
     assert.deepStrictEqual([created.importedBy, Date.now() - created.createdAt < 60e3], ['meta-webhook', true]);
   }
+});
+
+test('several leads on one phone: owner, then most called, then oldest', async () => {
+  const pick = async (...leads) => {
+    await intake({ meta: meta('2', '66') }, leads.map((l) => ({ enquiryCount: 1, ...l })));
+    return updates[0].filter._id;
+  };
+  const old = new Date('2026-12-01T00:00:00Z');
+  assert.strictEqual(await pick({ createdAt: old, attempts: 9 }, { assignedTo: 'E' }), 'L1');
+  assert.strictEqual(await pick({ createdAt: old, attempts: 1 }, { attempts: 2 }), 'L1');
+  assert.strictEqual(await pick({}, { createdAt: old }), 'L1');
+});
+
+test('a Meta lead already stored on another lead of the phone is not a repeat', async () => {
+  const d = await intake({ meta: meta('2', '66') }, [{ assignedTo: 'E', metaRef: { leadgenId: '1' } }, { metaRef: { leadgenId: '2' } }]);
+  assert.deepStrictEqual([d.duplicates, d.reEnquiries, updates], [1, 0, []]);
+});
+
+test('a unique index on phone, where there is one, still leads to the repeat rules', async () => {
+  const { create, find } = Lead;
+  Lead.create = async () => { Lead.find = find; throw Object.assign(new Error('dup'), { code: 11000 }); };
+  Lead.find = () => ({ select: () => ({ lean: async () => [] }) });
+  const d = await intake({ meta: meta('2', '66') }, { enquiryCount: 1, metaRef: { leadgenId: '1' } }).catch((e) => e).finally(() => { Object.assign(Lead, { create, find }); });
+  assert.deepStrictEqual([updates.length, updates[0].update.$inc], [1, { enquiryCount: 1 }], String(d));
 });
 
 test('website leads: campaign from a numeric utm_campaign, platform from gclid or utm_source', async () => {

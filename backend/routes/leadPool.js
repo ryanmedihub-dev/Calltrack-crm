@@ -7,7 +7,8 @@ const normalizePhone = require('../lib/normalizePhone');
 const getPusher = require('../lib/pusher');
 const { logAction } = require('../lib/audit');
 const { normalizeExtraDetails } = require('../lib/normalizeExtraDetails');
-const { normalizeMetaRef, normalizeWebRef, recordRepeat } = require('../lib/leadRefs');
+const { normalizeMetaRef, normalizeWebRef, findLeads, recordRepeat, foldRace } = require('../lib/leadRefs');
+const redis = require('../lib/redis');
 const { emitOwnerLive } = require('../lib/liveEvents');
 const { FEATURES } = require('../config/features');
 
@@ -660,39 +661,57 @@ router.post('/meta-webhook', async (req, res) => {
       // A backfilled lead keeps its own time, or it would show up as waiting since today.
       const at = backfill && metaRef?.createdTime <= now ? metaRef.createdTime : now;
 
+      const lockKey = redis.key('lead-intake', phone);
+      const locked = await redis.lock(lockKey, 5000);
       try {
-        await Lead.create({
-          name:   raw.name || raw.full_name || phone,
-          phone,
-          email:  raw.email || undefined,
-          city:   raw.city || raw.location || undefined,
-          source,
-          importedBy: backfill ? 'meta-backfill' : 'meta-webhook',
-          // Always unassigned: that's what puts it in the pool.
-          assignedTo: null,
-          pooledAt:   at,
-          createdAt:  at,
-          extraDetails,
-          enquiryCount: 1,
-          lastEnquiryAt: at,
-          ...(metaRef ? { metaRef } : {}),
-          ...(webRef ? { webRef } : {}),
-        });
-        inserted++;
-        if (backfill) backfillInserted++;
-        else insertedBySource[source] = (insertedBySource[source] || 0) + 1;
-      } catch (err) {
-        if (err.code === 11000) {
-          // Enrich only — never re-pool or re-assign: touching assignedTo/pooledAt/status would
-          // take an actively-worked lead away from its owner mid-conversation.
-          const repeat = await recordRepeat({ phone, source, metaRef, webRef, extraDetails, now, backfill }).catch((e) => {
-            console.error('[meta-webhook] repeat enquiry not recorded:', e.name, e.code || '');
-            return null; // failed: must not be reported as backfilled
-          });
-          if (backfill && repeat !== null) backfilled++; else if (repeat) reEnquiries++; else duplicates++;
-        } else {
-          invalid++;
+        let leads = await findLeads(phone);
+        let created = null;
+        if (!leads.length) {
+          try {
+            created = await Lead.create({
+              name:   raw.name || raw.full_name || phone,
+              phone,
+              email:  raw.email || undefined,
+              city:   raw.city || raw.location || undefined,
+              source,
+              importedBy: backfill ? 'meta-backfill' : 'meta-webhook',
+              // Always unassigned: that's what puts it in the pool.
+              assignedTo: null,
+              pooledAt:   at,
+              createdAt:  at,
+              extraDetails,
+              enquiryCount: 1,
+              lastEnquiryAt: at,
+              ...(metaRef ? { metaRef } : {}),
+              ...(webRef ? { webRef } : {}),
+            });
+          } catch (err) {
+            if (err.code !== 11000) throw err; // only where phone has a unique index
+            leads = await findLeads(phone);
+          }
         }
+
+        // Enrich only — never re-pool or re-assign: touching assignedTo/pooledAt/status would
+        // take an actively-worked lead away from its owner mid-conversation.
+        const failed = (value) => (e) => {
+          console.error('[meta-webhook] repeat enquiry not recorded:', e.name, e.code || '');
+          return value;
+        };
+        const repeat = created
+          ? await foldRace(phone, created._id).catch(failed(undefined))
+          : await recordRepeat(leads, { source, metaRef, webRef, extraDetails, now, fillOnly: backfill }).catch(failed(null)); // null: must not be reported as backfilled
+
+        if (created && repeat === undefined) {
+          inserted++;
+          if (backfill) backfillInserted++;
+          else insertedBySource[source] = (insertedBySource[source] || 0) + 1;
+        } else if (backfill && repeat !== null) backfilled++;
+        else if (repeat) reEnquiries++;
+        else duplicates++;
+      } catch {
+        invalid++;
+      } finally {
+        if (locked) await redis.del(lockKey);
       }
     }
 

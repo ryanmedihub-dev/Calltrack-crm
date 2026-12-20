@@ -11,7 +11,7 @@ const changelogSchema = new mongoose.Schema({
 
 const leadSchema = new mongoose.Schema({
   name:       { type: String, required: true },
-  phone:      { type: String, required: true, unique: true },
+  phone:      { type: String, required: true }, // NOT unique: old duplicates exist, see lib/leadRefs.js
   email:      { type: String },
   source:     { type: String },
   tags:       [{ type: String }],

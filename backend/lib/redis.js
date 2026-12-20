@@ -71,4 +71,16 @@ async function delPattern(pattern) {
   } catch {}
 }
 
-module.exports = { client, isEnabled, key, get, set, del, delPattern, PREFIX, CACHE_VERSION };
+// Best-effort lock: waits for the holder, at most ttlMs. False = not held (no Redis, or timed out), so
+// callers need a second guard. Release with del(k).
+async function lock(k, ttlMs) {
+  try {
+    for (const end = Date.now() + ttlMs; isEnabled() && Date.now() < end;) {
+      if (await client.set(k, 1, 'PX', ttlMs, 'NX')) return true;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  } catch {}
+  return false;
+}
+
+module.exports = { client, isEnabled, key, get, set, del, delPattern, lock, PREFIX, CACHE_VERSION };

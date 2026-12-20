@@ -57,63 +57,133 @@ function adoptable(lead, metaRef, webRef) {
   return metaRef && !own.leadgenId ? setMeta(metaRef, Object.keys(metaRef)) : {};
 }
 
-/**
- * An enquiry on a phone that already has a lead. Never touches assignedTo, pooledAt or status.
- * `backfill` (a historical re-send) only fills gaps and is never a repeat enquiry.
- * @returns {Promise<boolean>} true = a genuine repeat enquiry, false = something we already had
- */
-async function recordRepeat({ phone, source, metaRef, webRef, extraDetails = [], now = new Date(), backfill = false }) {
-  const lead = await Lead.findOne({ phone }).select('_id metaRef webRef enquiryCount createdAt').lean();
-  if (!lead) return false;
+// `phone` is NOT unique in production, so a phone can have several leads and everything here must
+// cope with that. The one that counts: has an owner, then most called, then oldest.
+const LEAD_FIELDS = 'metaRef webRef enquiryCount createdAt assignedTo attempts extraDetails';
+const FOLD_FIELDS = `${LEAD_FIELDS} phone source status importedBy callLogs changelog`;
+const findLeads = (phone, fields = LEAD_FIELDS) => Lead.find({ phone }).select(fields).lean();
+const pickCanonical = (leads) => [...leads].sort((a, b) => !!b.assignedTo - !!a.assignedTo
+  || (b.attempts || 0) - (a.attempts || 0) || a.createdAt - b.createdAt || (String(a._id) < String(b._id) ? -1 : 1))[0];
 
-  if (extraDetails.length) { // only fills a gap, so a re-delivery can't overwrite answers on record
-    await Lead.updateOne(
-      { _id: lead._id, $or: [{ extraDetails: { $size: 0 } }, { extraDetails: { $exists: false } }] },
-      { $set: { extraDetails } }
-    );
+/**
+ * What an enquiry changes on a lead we already have. Never assignedTo, pooledAt, status or createdAt.
+ * `fillOnly` (a historical re-send, or a Meta lead already on record) only fills gaps.
+ * `mergedFrom` is the duplicate lead this enquiry was wrongly stored as.
+ * @returns {{ repeat: boolean, ops: [object, object][] }} repeat = a genuine repeat enquiry, logged by the last op
+ */
+function planEnquiry(lead, { source, metaRef, webRef, extraDetails = [], now = new Date(), fillOnly = false, mergedFrom }) {
+  const ops = [];
+  const set = ($set) => { if (Object.keys($set).length) ops.push([{ _id: lead._id }, { $set }]); };
+
+  if (extraDetails.length && !lead.extraDetails?.length) { // only fills a gap, so a re-delivery can't overwrite answers on record
+    ops.push([{ _id: lead._id, $or: [{ extraDetails: { $size: 0 } }, { extraDetails: { $exists: false } }] }, { $set: { extraDetails } }]);
   }
 
   const leadgenId = metaRef?.leadgenId, crmLeadId = webRef?.crmLeadId, own = lead.metaRef || {};
-  if (backfill) {
-    if (metaRef && (!own.leadgenId || own.leadgenId === leadgenId)) {
-      const set = setMeta(metaRef, Object.keys(metaRef).filter((k) => empty(own[k])));
-      if (Object.keys(set).length) await Lead.updateOne({ _id: lead._id }, { $set: set });
-    }
-    return false;
+  if (fillOnly) {
+    if (metaRef && (!own.leadgenId || own.leadgenId === leadgenId)) set(setMeta(metaRef, Object.keys(metaRef).filter((k) => empty(own[k]))));
+    return { repeat: false, ops };
   }
-  if (leadgenId && leadgenId === own.leadgenId) { // the same Meta lead again: re-delivery or backfill
-    const set = setMeta(metaRef, CAMPAIGN_FIELDS.filter((k) => empty(own[k])));
-    if (Object.keys(set).length) await Lead.updateOne({ _id: lead._id }, { $set: set });
-    return false;
+  if (leadgenId && leadgenId === own.leadgenId) { // the same Meta lead again: a re-delivery
+    set(setMeta(metaRef, CAMPAIGN_FIELDS.filter((k) => empty(own[k]))));
+    return { repeat: false, ops };
   }
-  if (crmLeadId && crmLeadId === lead.webRef?.crmLeadId) return false;
+  if (crmLeadId && crmLeadId === lead.webRef?.crmLeadId) return { repeat: false, ops };
 
   const attribution = adoptable(lead, metaRef, webRef);
   // A Meta form filled before this lead existed here, on a lead with no Meta lead of its own (e.g.
   // uploaded from the sheet): that is where the lead came from, not a second enquiry.
   if (metaRef?.createdTime && metaRef.createdTime <= lead.createdAt && !own.leadgenId) {
-    if (Object.keys(attribution).length) await Lead.updateOne({ _id: lead._id }, { $set: attribution });
-    return false;
+    set(attribution);
+    return { repeat: false, ops };
   }
 
-  const at = metaRef?.createdTime || now; // a backfilled enquiry keeps its own time
+  const at = mergedFrom ? now : metaRef?.createdTime || now;
   const entry = compact({
     at, source, platform: metaRef ? 'Meta' : webRef?.platform,
     campaignId: metaRef?.campaignId || webRef?.campaignId, campaignName: metaRef?.campaignName || webRef?.utmCampaign,
     leadgenId, formId: metaRef?.formId, crmLeadId,
   });
   // The filter makes a re-delivery of a repeat we already logged a no-op, also when two arrive at once.
-  const seen = [...(leadgenId ? [{ 'enquiries.leadgenId': { $ne: leadgenId } }] : []), ...(crmLeadId ? [{ 'enquiries.crmLeadId': { $ne: crmLeadId } }] : [])];
-  const res = await Lead.updateOne({ _id: lead._id, ...(seen.length && { $and: seen }) }, {
+  const seen = [
+    ...(leadgenId ? [{ 'enquiries.leadgenId': { $ne: leadgenId } }] : []),
+    ...(crmLeadId ? [{ 'enquiries.crmLeadId': { $ne: crmLeadId } }] : []),
+    ...(mergedFrom ? [{ 'changelog.details.mergedFrom': { $ne: mergedFrom } }] : []),
+  ];
+  ops.push([{ _id: lead._id, ...(seen.length && { $and: seen }) }, {
     $inc: { enquiryCount: lead.enquiryCount ? 1 : 2 }, // leads from before this field have none: theirs was the first
     $max: { lastEnquiryAt: at },
     $push: {
       enquiries: { $each: [entry], $slice: -20 },
-      changelog: { changedByName: 'Lead intake', action: 're_enquiry', details: compact({ source, campaignId: entry.campaignId, campaignName: entry.campaignName }) },
+      changelog: { changedByName: 'Lead intake', action: 're_enquiry', details: compact({ source, campaignId: entry.campaignId, campaignName: entry.campaignName, mergedFrom }) },
     },
     ...(Object.keys(attribution).length && { $set: attribution }),
-  });
-  return res.modifiedCount > 0;
+  }]);
+  return { repeat: true, ops };
 }
 
-module.exports = { normalizeMetaRef, normalizeWebRef, recordRepeat };
+async function applyPlan({ repeat, ops }) {
+  let last = 0, updated = false;
+  for (const [filter, update] of ops) {
+    last = (await Lead.updateOne(filter, update)).modifiedCount;
+    if (last) updated = true;
+  }
+  return { repeat: repeat && last > 0, updated };
+}
+
+/** An enquiry on a phone that already has leads. @returns {Promise<boolean>} true = a genuine repeat enquiry */
+async function recordRepeat(leads, enquiry) {
+  if (!leads.length) return false;
+  const { metaRef, webRef } = enquiry;
+  const keep = pickCanonical(leads);
+  const has = (l) => (metaRef?.leadgenId && metaRef.leadgenId === l.metaRef?.leadgenId)
+    || (webRef?.crmLeadId && webRef.crmLeadId === l.webRef?.crmLeadId);
+  const known = !has(keep) && leads.some(has); // stored on another lead of this phone: a re-delivery, not a repeat
+  return (await applyPlan(planEnquiry(keep, { ...enquiry, fillOnly: enquiry.fillOnly || known }))).repeat;
+}
+
+// ── Folding a duplicate lead into the canonical one ────────────────────────────
+const INTAKE = ['meta-webhook', 'meta-backfill'];
+// Nobody has worked on this lead. The same rule twice: as a reason to report, and as the filter that
+// guards the delete, in case someone called the lead since it was read.
+const touchedBy = (l) => (l.attempts > 0 ? 'attempts' : l.callLogs?.length ? 'callLogs' : l.assignedTo ? 'assigned'
+  : l.changelog?.some((c) => c.action !== 'created') ? 'changelog' : (l.status || 'new') !== 'new' ? 'status' : null);
+const UNTOUCHED = {
+  attempts: { $in: [0, null] }, 'callLogs.0': { $exists: false }, assignedTo: null,
+  $nor: [{ changelog: { $elemMatch: { action: { $ne: 'created' } } } }], status: { $in: ['new', null] },
+};
+
+/** Moves what `dup` knows onto lead `keepId`, then deletes `dup`. Safe to repeat or run twice at once. */
+async function foldLead(keepId, dup, { dryRun = false } = {}) {
+  const keep = await Lead.findOne({ _id: keepId }).select(LEAD_FIELDS).lean(); // fresh: an earlier fold may have changed it
+  if (!keep) return { deleted: false, repeat: false, updated: false };
+  const plan = planEnquiry(keep, {
+    source: dup.source, metaRef: dup.metaRef, webRef: dup.webRef, extraDetails: dup.extraDetails,
+    now: dup.createdAt, fillOnly: dup.importedBy === 'meta-backfill', mergedFrom: dup._id,
+  });
+  if (dryRun) return { deleted: true, repeat: plan.repeat, updated: plan.ops.length > 0 };
+  const done = await applyPlan(plan);
+  if (!(await Lead.exists({ _id: keepId }))) return { ...done, deleted: false }; // never delete the last copy
+  return { ...done, deleted: (await Lead.deleteOne({ _id: dup._id, ...UNTOUCHED })).deletedCount > 0 };
+}
+
+/**
+ * Two webhooks for one new phone can both find no lead and both create one. Run after a create:
+ * whoever checks last sees both, and everyone picks the same one to keep.
+ * @returns {Promise<boolean|undefined>} undefined = the new lead stays; else it was folded, true = as a repeat enquiry
+ */
+async function foldRace(phone, newId) {
+  const leads = await findLeads(phone, FOLD_FIELDS);
+  if (leads.length < 2) return undefined;
+  const keep = pickCanonical(leads);
+  let mine;
+  for (const l of leads) {
+    const fresh = Date.now() - l._id.getTimestamp() < 10e3 && INTAKE.includes(l.importedBy) && !touchedBy(l);
+    if (l === keep || !fresh) continue;
+    const r = await foldLead(keep._id, l);
+    if (String(l._id) === String(newId)) mine = r.repeat;
+  }
+  return mine;
+}
+
+module.exports = { normalizeMetaRef, normalizeWebRef, findLeads, pickCanonical, recordRepeat, foldRace, foldLead, touchedBy, FOLD_FIELDS };
