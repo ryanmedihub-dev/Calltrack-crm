@@ -641,7 +641,7 @@ router.post('/meta-webhook', async (req, res) => {
     const body = req.body || {};
     const incoming = Array.isArray(body.leads) ? body.leads : [body];
 
-    let inserted = 0, duplicates = 0, reEnquiries = 0, invalid = 0;
+    let inserted = 0, duplicates = 0, reEnquiries = 0, backfilled = 0, backfillInserted = 0, invalid = 0;
     const insertedBySource = {};
 
     for (const raw of incoming) {
@@ -655,6 +655,10 @@ router.post('/meta-webhook', async (req, res) => {
       // bySource stats, so one typo in a caller would permanently add a junk facet.
       const source = ALLOWED_SOURCES.includes(raw.source) ? raw.source : 'Meta';
       const now = new Date();
+      // Historical re-send (backfill.php). Strictly `true`, on the lead or on the whole batch.
+      const backfill = raw.backfill === true || body.backfill === true;
+      // A backfilled lead keeps its own time, or it would show up as waiting since today.
+      const at = backfill && metaRef?.createdTime <= now ? metaRef.createdTime : now;
 
       try {
         await Lead.create({
@@ -663,27 +667,29 @@ router.post('/meta-webhook', async (req, res) => {
           email:  raw.email || undefined,
           city:   raw.city || raw.location || undefined,
           source,
-          importedBy: 'meta-webhook',
+          importedBy: backfill ? 'meta-backfill' : 'meta-webhook',
           // Always unassigned: that's what puts it in the pool.
           assignedTo: null,
-          pooledAt:   now,
+          pooledAt:   at,
+          createdAt:  at,
           extraDetails,
           enquiryCount: 1,
-          lastEnquiryAt: now,
+          lastEnquiryAt: at,
           ...(metaRef ? { metaRef } : {}),
           ...(webRef ? { webRef } : {}),
         });
         inserted++;
-        insertedBySource[source] = (insertedBySource[source] || 0) + 1;
+        if (backfill) backfillInserted++;
+        else insertedBySource[source] = (insertedBySource[source] || 0) + 1;
       } catch (err) {
         if (err.code === 11000) {
           // Enrich only — never re-pool or re-assign: touching assignedTo/pooledAt/status would
           // take an actively-worked lead away from its owner mid-conversation.
-          const repeat = await recordRepeat({ phone, source, metaRef, webRef, extraDetails, now }).catch((e) => {
+          const repeat = await recordRepeat({ phone, source, metaRef, webRef, extraDetails, now, backfill }).catch((e) => {
             console.error('[meta-webhook] repeat enquiry not recorded:', e.name, e.code || '');
-            return false;
+            return null; // failed: must not be reported as backfilled
           });
-          if (repeat) reEnquiries++; else duplicates++;
+          if (backfill && repeat !== null) backfilled++; else if (repeat) reEnquiries++; else duplicates++;
         } else {
           invalid++;
         }
@@ -692,11 +698,12 @@ router.post('/meta-webhook', async (req, res) => {
 
     if (inserted) broadcast('lead_added', { count: inserted, source: 'Meta' });
     for (const [source, count] of Object.entries(insertedBySource)) emitOwnerLive('lead_created', { count, source });
+    if (backfillInserted) emitOwnerLive('lead_backfilled', { count: backfillInserted });
     if (reEnquiries) emitOwnerLive('lead_re_enquiry', { count: reEnquiries });
 
     return res.json({
       success: true,
-      data: { inserted, duplicates, reEnquiries, invalid, total: incoming.length },
+      data: { inserted, duplicates, reEnquiries, backfilled, invalid, total: incoming.length },
       message: `${inserted} lead(s) added to the pool`,
     });
   } catch (err) {

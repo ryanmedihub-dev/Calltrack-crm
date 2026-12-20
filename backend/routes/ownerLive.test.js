@@ -75,6 +75,48 @@ test('a Meta form older than an uploaded lead is its origin, not a repeat', asyn
   assert.deepStrictEqual([d.duplicates, d.reEnquiries, sets()['metaRef.leadgenId'], sets()['metaRef.campaignId']], [1, 0, '1', '55']);
 });
 
+test('backfill fills a lead without a metaRef and is never a repeat', async () => {
+  const d = await intake({ backfill: true, meta: meta('1', '55', { form_id: '8', is_organic: false }) }, { enquiryCount: 1 });
+  assert.deepStrictEqual([d.backfilled, d.duplicates, d.reEnquiries, d.inserted], [1, 0, 0, 0]);
+  assert.deepStrictEqual(updates.map((u) => Object.keys(u.update)), [['$set']]); // no $inc, $push or $max
+  assert.deepStrictEqual(sets(), {
+    'metaRef.leadgenId': '1', 'metaRef.formId': '8', 'metaRef.adId': '7', 'metaRef.createdTime': new Date('2026-12-15T05:00:00Z'),
+    'metaRef.campaignId': '55', 'metaRef.campaignName': 'C55', 'metaRef.isOrganic': false,
+  });
+});
+
+test('backfill of the same Meta lead fills only what is missing', async () => {
+  const own = { leadgenId: '1', adId: 'kept', createdTime: new Date('2026-12-15T05:00:00Z') };
+  const d = await intake({ backfill: true, meta: meta('1', '55') }, { metaRef: own });
+  assert.deepStrictEqual([d.backfilled, d.reEnquiries], [1, 0]);
+  assert.deepStrictEqual(sets(), { 'metaRef.campaignId': '55', 'metaRef.campaignName': 'C55' });
+});
+
+test('backfill of a different Meta lead changes nothing', async () => {
+  const d = await intake({ backfill: true, meta: meta('2', '66') }, { enquiryCount: 1, metaRef: { leadgenId: '1' } });
+  assert.deepStrictEqual([d.backfilled, d.reEnquiries, updates], [1, 0, []]);
+});
+
+test('backfill of a new phone keeps the time of the Meta lead, unless that is in the future', async () => {
+  const at = new Date(Date.now() - 864e5).toISOString();
+  const d = await intake({ backfill: true, meta: meta('1', '55', { created_time: at }) });
+  assert.deepStrictEqual([d.inserted, d.backfilled, created.importedBy], [1, 0, 'meta-backfill']);
+  assert.deepStrictEqual([created.createdAt, created.pooledAt, created.lastEnquiryAt].map((t) => t.toISOString()), [at, at, at]);
+  for (const created_time of [new Date(Date.now() + 864e5).toISOString(), 'junk', undefined]) {
+    await intake({ backfill: true, meta: meta('1', '55', { created_time }) });
+    assert.ok(Math.abs(Date.now() - created.createdAt) < 60e3);
+  }
+});
+
+test('only a strict true is a backfill', async () => {
+  for (const backfill of ['true', 1, undefined]) {
+    const d = await intake({ backfill, meta: meta('2', '66') }, { enquiryCount: 1, metaRef: { leadgenId: '1' } });
+    assert.deepStrictEqual([d.backfilled, d.reEnquiries], [0, 1]);
+    await intake({ backfill, meta: meta('1', '55', { created_time: '2026-01-01T00:00:00Z' }) });
+    assert.deepStrictEqual([created.importedBy, Date.now() - created.createdAt < 60e3], ['meta-webhook', true]);
+  }
+});
+
 test('website leads: campaign from a numeric utm_campaign, platform from gclid or utm_source', async () => {
   assert.deepStrictEqual(normalizeWebRef({ utmCampaign: '23333246097', gclid: 'g', junk: 'x' }), { utmCampaign: '23333246097', gclid: 'g', platform: 'Google', campaignId: '23333246097' });
   assert.deepStrictEqual([normalizeWebRef({ utmSource: 'IG', utmCampaign: 'diwali' }), normalizeWebRef({}), normalizeWebRef({ utmSource: { $ne: 1 } })], [{ utmSource: 'IG', utmCampaign: 'diwali', platform: 'Meta' }, undefined, undefined]);

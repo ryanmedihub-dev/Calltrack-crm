@@ -59,9 +59,10 @@ function adoptable(lead, metaRef, webRef) {
 
 /**
  * An enquiry on a phone that already has a lead. Never touches assignedTo, pooledAt or status.
+ * `backfill` (a historical re-send) only fills gaps and is never a repeat enquiry.
  * @returns {Promise<boolean>} true = a genuine repeat enquiry, false = something we already had
  */
-async function recordRepeat({ phone, source, metaRef, webRef, extraDetails = [], now = new Date() }) {
+async function recordRepeat({ phone, source, metaRef, webRef, extraDetails = [], now = new Date(), backfill = false }) {
   const lead = await Lead.findOne({ phone }).select('_id metaRef webRef enquiryCount createdAt').lean();
   if (!lead) return false;
 
@@ -73,6 +74,13 @@ async function recordRepeat({ phone, source, metaRef, webRef, extraDetails = [],
   }
 
   const leadgenId = metaRef?.leadgenId, crmLeadId = webRef?.crmLeadId, own = lead.metaRef || {};
+  if (backfill) {
+    if (metaRef && (!own.leadgenId || own.leadgenId === leadgenId)) {
+      const set = setMeta(metaRef, Object.keys(metaRef).filter((k) => empty(own[k])));
+      if (Object.keys(set).length) await Lead.updateOne({ _id: lead._id }, { $set: set });
+    }
+    return false;
+  }
   if (leadgenId && leadgenId === own.leadgenId) { // the same Meta lead again: re-delivery or backfill
     const set = setMeta(metaRef, CAMPAIGN_FIELDS.filter((k) => empty(own[k])));
     if (Object.keys(set).length) await Lead.updateOne({ _id: lead._id }, { $set: set });
