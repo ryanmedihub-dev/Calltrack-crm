@@ -28,7 +28,6 @@ object PendingCallStore {
         val type: String,
         val duration: Int,
         val timestamp: Long,
-        val recordingPath: String?,
     )
 
     // Deterministic (not random) so every code path that reads the same call-log row —
@@ -49,10 +48,7 @@ object PendingCallStore {
                 if (existing.optString("clientCallId") == call.clientCallId) {
                     // Same physical call detected by both paths — merge instead of duplicating.
                     val existingDuration = existing.optInt("duration", 0)
-                    val existingPath = existing.optString("recordingPath", "")
                     existing.put("duration", maxOf(existingDuration, call.duration))
-                    val bestPath = if (!call.recordingPath.isNullOrEmpty()) call.recordingPath else existingPath
-                    existing.put("recordingPath", bestPath)
                     merged = true
                     break
                 }
@@ -126,7 +122,6 @@ object PendingCallStore {
         put("type", call.type)
         put("duration", call.duration)
         put("timestamp", call.timestamp)
-        put("recordingPath", call.recordingPath ?: "")
     }
 
     private fun fromJson(o: JSONObject): PendingCall = PendingCall(
@@ -136,6 +131,5 @@ object PendingCallStore {
         type          = o.optString("type", ""),
         duration      = o.optInt("duration", 0),
         timestamp     = o.optLong("timestamp", 0L),
-        recordingPath = o.optString("recordingPath", ""),
     )
 }

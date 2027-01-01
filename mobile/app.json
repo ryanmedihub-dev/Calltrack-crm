@@ -2,7 +2,7 @@
   "expo": {
     "name": "CallTrack",
     "slug": "calltrack-mobile",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "sdkVersion": "52.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",

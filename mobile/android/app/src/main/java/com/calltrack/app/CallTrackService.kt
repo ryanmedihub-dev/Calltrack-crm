@@ -84,11 +84,7 @@ class CallTrackService : Service() {
 
     private var telephonyManager: TelephonyManager? = null
     private var lastState  = TelephonyManager.CALL_STATE_IDLE
-    private var wasOffhook = false
     private var observerRegistered = false
-    // Captured on the IDLE transition, consumed once the delayed processLatestCallLog()
-    // actually emits the onCallEnded event for this call.
-    private var lastRecordingPath: String? = null
     // Guards against re-emitting the same call. The freshness window below is deliberately
     // wide (90s) and several retries fire per call, so without this every attempt that found
     // the same row would emit another onCallEnded. PendingCallStore already merges duplicate
@@ -120,12 +116,7 @@ class CallTrackService : Service() {
     private val phoneStateListener = object : PhoneStateListener() {
         override fun onCallStateChanged(state: Int, phoneNumber: String?) {
             when {
-                state == TelephonyManager.CALL_STATE_OFFHOOK -> {
-                    if (!wasOffhook) CallLogModule.startRecordingFromNative()
-                    wasOffhook = true
-                }
                 state == TelephonyManager.CALL_STATE_IDLE -> {
-                    if (wasOffhook) lastRecordingPath = CallLogModule.stopRecordingFromNative()
                     if (lastState == TelephonyManager.CALL_STATE_OFFHOOK ||
                         lastState == TelephonyManager.CALL_STATE_RINGING) {
                         // Drive the prompt off the call actually ending, not only off the
@@ -133,7 +124,6 @@ class CallTrackService : Service() {
                         // and on some skins never arrives at all for the app's own process.
                         scheduleCallLogReads()
                     }
-                    wasOffhook = false
                 }
             }
             lastState = state
@@ -271,20 +261,14 @@ class CallTrackService : Service() {
                 if (clientCallId == lastEmittedClientCallId) return
                 lastEmittedClientCallId = clientCallId
 
-                // Consume the recording path only once we know we're actually emitting. Reading
-                // it above the dedup check would let an early retry that landed on the previous
-                // call's row null it out before this call's row ever appears.
-                val recordingPath = lastRecordingPath
-                lastRecordingPath = null
-
                 PendingCallStore.enqueue(
                     this,
                     PendingCallStore.PendingCall(
-                        clientCallId, number, name, callType, duration, timestamp, recordingPath
+                        clientCallId, number, name, callType, duration, timestamp
                     )
                 )
 
-                CallLogModule.emitCallEnded(clientCallId, number, name, callType, duration, timestamp, recordingPath)
+                CallLogModule.emitCallEnded(clientCallId, number, name, callType, duration, timestamp)
                 bringAppToForeground()
             }
         } catch (_: Exception) {}

@@ -32,10 +32,7 @@ class PhoneStateReceiver : BroadcastReceiver() {
 
         when {
             newState == TelephonyManager.CALL_STATE_OFFHOOK -> {
-                if (!wasOffhook) {
-                    callStart = System.currentTimeMillis()
-                    CallLogModule.startRecordingFromNative()
-                }
+                if (!wasOffhook) callStart = System.currentTimeMillis()
                 wasOffhook = true
             }
             newState == TelephonyManager.CALL_STATE_IDLE &&
@@ -43,15 +40,12 @@ class PhoneStateReceiver : BroadcastReceiver() {
              lastState == TelephonyManager.CALL_STATE_RINGING) -> {
                 val start = if (wasOffhook) callStart else System.currentTimeMillis()
                 wasOffhook = false
-                // Stop recording immediately on IDLE — before the (delayed) call-log
-                // lookup below — so the path is ready to fold into the onCallEnded event.
-                val recordingPath = CallLogModule.stopRecordingFromNative()
                 // Use applicationContext so the reference stays valid past onReceive()
                 val appCtx = context.applicationContext
                 // One lookup 2s after IDLE misses on OEM builds that write the call-log row
                 // several seconds late — the query finds nothing and the call is then never
                 // prompted for. Retry on a backoff until the row actually appears.
-                scheduleLookups(appCtx, start, recordingPath)
+                scheduleLookups(appCtx, start)
             }
             newState == TelephonyManager.CALL_STATE_IDLE -> {
                 wasOffhook = false
@@ -64,13 +58,13 @@ class PhoneStateReceiver : BroadcastReceiver() {
     // Fires notifyCallEnded on a backoff, stopping as soon as one attempt reports it handled
     // the call. Each attempt is independent, so a killed process between ticks just means the
     // remaining ticks never run — no state to recover.
-    private fun scheduleLookups(appCtx: Context, start: Long, recordingPath: String?) {
+    private fun scheduleLookups(appCtx: Context, start: Long) {
         val delaysSec = longArrayOf(1, 2, 4, 7, 12, 20)
         val done = java.util.concurrent.atomic.AtomicBoolean(false)
         delaysSec.forEach { sec ->
             scheduler.schedule({
                 if (done.get()) return@schedule
-                if (notifyCallEnded(appCtx, start, recordingPath)) done.set(true)
+                if (notifyCallEnded(appCtx, start)) done.set(true)
             }, sec, TimeUnit.SECONDS)
         }
     }
@@ -78,7 +72,7 @@ class PhoneStateReceiver : BroadcastReceiver() {
     // Returns true when the call was handled (or is definitively not ours), so the caller can
     // stop retrying. Returns false only when there's nothing to act on *yet* — i.e. the
     // call-log row hasn't been written, which is exactly the case worth retrying.
-    private fun notifyCallEnded(context: Context, callStartMs: Long, recordingPath: String?): Boolean {
+    private fun notifyCallEnded(context: Context, callStartMs: Long): Boolean {
         try {
             val allowed = SimFilter.trackedAccountIds(context)
 
@@ -134,11 +128,11 @@ class PhoneStateReceiver : BroadcastReceiver() {
                 PendingCallStore.enqueue(
                     context,
                     PendingCallStore.PendingCall(
-                        clientCallId, contactNumber, contactName, callType, duration, timestamp, recordingPath
+                        clientCallId, contactNumber, contactName, callType, duration, timestamp
                     )
                 )
 
-                CallLogModule.emitCallEnded(clientCallId, contactNumber, contactName, callType, duration, timestamp, recordingPath)
+                CallLogModule.emitCallEnded(clientCallId, contactNumber, contactName, callType, duration, timestamp)
 
                 // Surface the prompt from here too. When an OEM task-killer has killed the app
                 // process, this manifest-registered receiver is the only thing still running —
