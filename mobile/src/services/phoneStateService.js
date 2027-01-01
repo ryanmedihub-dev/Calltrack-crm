@@ -18,10 +18,10 @@ export async function requestCallPermissions() {
       result[PermissionsAndroid.PERMISSIONS.READ_CALL_LOG]    === PermissionsAndroid.RESULTS.GRANTED;
 
     if (granted) {
-      // Restart service now that permissions are granted so ContentObserver registers properly
-      const { CallLogModule } = require('react-native').NativeModules;
-      CallLogModule?.stopCallTrackService?.();
-      setTimeout(() => CallLogModule?.startCallTrackService?.(), 300);
+      // onStartCommand() re-registers the listeners, so starting again is enough. Never stop it
+      // first: Android 8+ crashes the app if a foreground service is stopped before it has called
+      // startForeground(), a race slow phones lose.
+      CallLogModule?.startCallTrackService?.();
     }
 
     return granted;

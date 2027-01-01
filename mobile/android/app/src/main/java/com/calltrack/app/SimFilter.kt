@@ -2,7 +2,9 @@ package com.calltrack.app
 
 import android.content.Context
 import android.os.Build
+import android.telecom.PhoneAccount
 import android.telecom.TelecomManager
+import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 
@@ -42,8 +44,35 @@ object SimFilter {
         // MIUI slot-index format — only when it can't be mistaken for another SIM's subId.
         val otherSubIds = active.filter { it.subscriptionId != subId }.map { it.subscriptionId.toString() }
         if (slot != -1 && slot.toString() !in otherSubIds) ids += slot.toString()
+        ids += legacySimAccountIds(ctx, subId, active)
         return ids
     }
+
+    // Below API 30 the account ID is normally the full ICCID, but patched Android 10 builds return
+    // an empty SubscriptionInfo.iccId to ordinary apps — so the ICCID check above matches nothing
+    // and every call gets dropped. Ask the system which SIM account belongs to subId instead.
+    private fun legacySimAccountIds(ctx: Context, subId: Int, active: List<SubscriptionInfo>): Set<String> = try {
+        val telecom = ctx.getSystemService(TelecomManager::class.java)
+        val sims = telecom.callCapablePhoneAccounts
+            .mapNotNull { telecom.getPhoneAccount(it) }
+            .filter { it.hasCapabilities(PhoneAccount.CAPABILITY_SIM_SUBSCRIPTION) }
+
+        // Hidden on these versions; became the public getSubscriptionId(handle) in API 30.
+        val exact = try {
+            val tel = ctx.getSystemService(TelephonyManager::class.java)
+            val getSubId = TelephonyManager::class.java.getMethod("getSubIdForPhoneAccount", PhoneAccount::class.java)
+            sims.filter { getSubId.invoke(tel, it) == subId }
+        } catch (_: Exception) { emptyList() }
+
+        // Blocked by the OEM: use the only SIM, or the one whose label is the SIM's display name.
+        // Ambiguous (two SIMs with the same name) matches nothing rather than leak the other SIM.
+        val tracked = active.find { it.subscriptionId == subId }
+        exact.ifEmpty {
+            listOfNotNull(sims.singleOrNull {
+                tracked != null && (active.size == 1 || it.label?.toString() == tracked.displayName?.toString())
+            })
+        }.map { it.accountHandle.id }.toSet()
+    } catch (_: Exception) { emptySet() }
 
     fun trackedAccountIds(ctx: Context): Set<String>? {
         val prefs = ctx.getSharedPreferences("CallTrackPrefs", Context.MODE_PRIVATE)

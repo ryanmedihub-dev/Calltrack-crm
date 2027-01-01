@@ -225,7 +225,10 @@ class CallTrackService : Service() {
                     CallLog.Calls.DURATION,
                     CallLog.Calls.PHONE_ACCOUNT_ID,
                 ),
-                null, null,
+                // Only rows the freshness check below would accept. Unfiltered, this loaded the
+                // entire call log on the main thread up to 7 times per call — ANRs on slow phones.
+                "${CallLog.Calls.DATE} >= ?",
+                arrayOf((System.currentTimeMillis() - 90_000).toString()),
                 "${CallLog.Calls.DATE} DESC"
             ) ?: return
 

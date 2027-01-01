@@ -2,6 +2,7 @@ package com.calltrack.app
 
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.media.MediaRecorder
 import android.net.Uri
@@ -11,6 +12,7 @@ import android.os.Looper
 import android.provider.CallLog
 import android.provider.Settings
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.facebook.react.bridge.*
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import java.io.File
@@ -373,6 +375,11 @@ class CallLogModule(reactContext: ReactApplicationContext) : ReactContextBaseJav
     private fun startRecordingInternal(): String {
         recorder?.let { return currentRecordingPath ?: "" } // already recording — idempotent
 
+        // Without the mic permission every source fails, but the MIC fallback would already have
+        // forced the speakerphone on — audibly so on Android 7/8, which let any app switch it.
+        if (ContextCompat.checkSelfPermission(reactApplicationContext, android.Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED) throw SecurityException("RECORD_AUDIO not granted")
+
         val dir = File(reactApplicationContext.filesDir, "call_recordings")
         if (!dir.exists()) dir.mkdirs()
 
@@ -435,6 +442,7 @@ class CallLogModule(reactContext: ReactApplicationContext) : ReactContextBaseJav
             val audioManager = reactApplicationContext.getSystemService(
                 android.content.Context.AUDIO_SERVICE
             ) as AudioManager
+            usedSpeakerFallback = true // set first, so a failure below is still undone at call end
             audioManager.mode = AudioManager.MODE_IN_CALL
             audioManager.isSpeakerphoneOn = true
 
@@ -443,7 +451,6 @@ class CallLogModule(reactContext: ReactApplicationContext) : ReactContextBaseJav
             r.start()
             recorder = r
             currentRecordingPath = outputPath
-            usedSpeakerFallback = true
             Log.d("CallLogModule", "Recording started via MIC+speaker fallback -> $outputPath (speakerOn=${audioManager.isSpeakerphoneOn})")
             return outputPath
         } catch (e: Exception) {
