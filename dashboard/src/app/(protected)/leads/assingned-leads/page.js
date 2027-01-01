@@ -2,7 +2,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import api from '../../../../lib/api';
-import useIsAdmin from '../../../../lib/useIsAdmin';
+import { useHasOrgAccess } from '../../../../lib/useIsAdmin';
 import { getAllEmployeesSafe } from '../../../../lib/employees';
 import { fmtDate } from '../../../../lib/timezone';
 import { DataTable, LeadStatusBadge } from '../../../../components/report-shared';
@@ -26,7 +26,7 @@ const XIco      = ({s=16}) => <Ico size={s}><line x1="18" y1="6" x2="6" y2="18"/
 const fmt = fmtDate;
 
 export default function AssignedLeadsPage() {
-  const isAdmin = useIsAdmin();
+  const isAdmin = useHasOrgAccess();
   const [leads,     setLeads]     = useState([]);
   const [loading,   setLoading]   = useState(true);
   const [search,    setSearch]    = useState('');

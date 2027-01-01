@@ -12,7 +12,13 @@ export const isAuthenticated = () => !!getToken();
 export const isAdminUser = (user) =>
   Boolean(user && (user.role === 'admin' || user.isSuperAdmin || user.isServiceAccount));
 
-// Pages that only make sense org-wide; the backend rejects managers there anyway.
+export const isMisUser = (user) =>
+  Boolean(user && user.role === 'mis');
+
+export const hasOrgAccess = (user) =>
+  isAdminUser(user) || isMisUser(user);
+
+// Pages that only admins may access (account administration, user reports, audit log).
 export const ADMIN_ONLY_PATHS = ['/users', '/reports/users', '/activity'];
 export const isAdminOnlyPath = (path) =>
   ADMIN_ONLY_PATHS.some((p) => path === p || path.startsWith(p + '/'));

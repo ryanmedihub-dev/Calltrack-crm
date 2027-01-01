@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import api from '../../../lib/api';
-import useIsAdmin from '../../../lib/useIsAdmin';
+import { useHasOrgAccess } from '../../../lib/useIsAdmin';
 
 const CATEGORIES = ['All', 'Intro', 'Follow-Up', 'Objection', 'Closing', 'Custom'];
 
@@ -79,7 +79,7 @@ function ScriptForm({ initial, onSave, onClose, saving }) {
 }
 
 export default function ScriptsPage() {
-  const isAdmin = useIsAdmin();
+  const isAdmin = useHasOrgAccess();
   const [scripts,  setScripts]  = useState([]);
   const [filter,   setFilter]   = useState('All');
   const [editing,  setEditing]  = useState(null);

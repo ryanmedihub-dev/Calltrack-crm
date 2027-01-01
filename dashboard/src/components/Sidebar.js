@@ -4,7 +4,7 @@ import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { FEATURES } from "../lib/features";
-import { isAdminUser } from "../lib/auth";
+import { isAdminUser, isMisUser } from "../lib/auth";
 
 function Icon({ children, size = 16 }) {
   return (
@@ -352,7 +352,7 @@ export default function Sidebar({ collapsed, mobileOpen, onMobileClose, user, on
   }, [fly]);
 
   const initials = (user?.name || "?").split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
-  const roleLabel = isAdminUser(user) ? "Admin" : user?.role === "tl" ? "Team lead" : user?.role ? user.role[0].toUpperCase() + user.role.slice(1) : "";
+  const roleLabel = isAdminUser(user) ? "Admin" : isMisUser(user) ? "MIS" : user?.role === "tl" ? "Team lead" : user?.role ? user.role[0].toUpperCase() + user.role.slice(1) : "";
 
   // 36px rows, 5px inner padding around a 26px tile, 12px icon-to-label gap. The rail's 12px
   // side padding keeps rows, section labels and the account card on one left edge.
@@ -387,7 +387,7 @@ export default function Sidebar({ collapsed, mobileOpen, onMobileClose, user, on
           </span>
           <span className={`min-w-0 leading-tight ${collapsed ? "lg:hidden" : ""}`}>
             <span className="block text-[14px] font-semibold text-ink tracking-tight">CallTrack</span>
-            <span className="block text-[11.5px] text-ink-3">{isAdminUser(user) ? "Admin console" : "Team console"}</span>
+            <span className="block text-[11.5px] text-ink-3">{isAdminUser(user) ? "Admin console" : isMisUser(user) ? "MIS console" : "Team console"}</span>
           </span>
           <button onClick={onMobileClose} aria-label="Close menu"
             className="lg:hidden ml-auto w-8 h-8 rounded-lg flex items-center justify-center text-ink-3 hover:bg-[#F4F3F8]">
